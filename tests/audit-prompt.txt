@@ -1,0 +1,29 @@
+Perform a strict independent security and integration audit of the Nova cross-app dictation implementation located in this directory (C:\Users\Administrator\Workspace\nova-cross-app-dev).
+
+Focus strictly on these files (read them before judging; do NOT guess):
+1. bridge/native-host/src/main.rs
+2. bridge/pipe_server.py
+3. stage/bridge_broker.py
+4. stage/recovery.py
+5. stage/notepad_delivery.py
+6. stage/speech21.py (specifically the bridge:*, diagnostic-delete:, outside, and startup/shutdown paths)
+7. extension/manifest.json
+8. extension/background.js
+9. extension/content.js
+10. extension/policies/registry.js
+11. stage/desktop_adapters/desktop_policy.py
+12. stage/desktop_adapters/uia_probe.cs
+
+Audit criteria:
+- Named pipe ACL, impersonation, first-instance collision, peer EXE/SID/token verification, TOCTOU, framing bounds, and DoS/hang paths.
+- Native host parent process check, argv extension ID check, reparse-point check, JSON parser edge cases, and server EXE/PID pinning.
+- Receiver fencing and quarantine release: can a canceled, stale, or possibly-applied ticket ever mutate DOM, auto-retry, release quarantine prematurely, or falsely claim canceled-before-apply?
+- Ledger/SQLite/recovery: symlink/reparse races, transaction safety, uncertain-state handling, clipboard preservation.
+- Per-app extension policies: origin allowlist bypasses, cross-origin frames, recipient/thread binding gaps, auto-submit-on-input traps, Google Docs canvas fail-closed, sensitive field detection.
+- Elevation safeguard: can elevated Notepad or unknown tokens ever bypass blocking?
+
+Output rules:
+- Report only real defects that can actually bite in security or normal use. Zero style opinions.
+- For each finding give: (a) severity (CRITICAL/HIGH/MEDIUM/LOW), (b) exact file & line/function, (c) trigger condition, (d) concrete impact, (e) minimal fix.
+- Rank most severe first. Maximum 10 findings. Be terse and concrete.
+- Do NOT edit any files. Read-only audit.

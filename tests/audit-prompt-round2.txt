@@ -1,0 +1,22 @@
+Perform a focused independent security & integration audit of ONLY the changes introduced in this directory (C:\Users\Administrator\Workspace\nova-cross-app-dev) after the initial audit:
+
+Files to inspect (read them before judging; do NOT guess):
+1. bridge/pipe_server.py (multi-browser concurrent pipe instances, foreground window routing, close/cleanup)
+2. bridge/native-host/src/main.rs (find_browser_ancestor 3-hop cmd.exe shim check, default profile discovery, shutdown)
+3. stage/bridge_broker.py (connection_id routing, cancel_active, quarantine release)
+4. stage/speech21.py (hotkey _try_capture_bridge_target, _cancel_bridge_target, poll/external/outside/reset/discard, delivery-confirm/delivery-discard quarantine release, synthetic-held guard, bridge:enable)
+5. stage/app/ui/library.js (auto-enable bridge on boot)
+6. extension/manifest.json, extension/background.js, extension/popup.js (activeTab, sender check, fallback picker, permissions)
+
+Focus strictly on real defects that can bite in security or normal use:
+- Can Edge/Chrome race, spoof, cross-route, or deadlock across concurrent pipe connections?
+- Can find_browser_ancestor be tricked by an arbitrary cmd.exe or wrong parent chain?
+- Can hotkey capture (`_try_capture_bridge_target`) or `outside` delivery race with focus loss, double-press, cancellation, or quarantine?
+- Can `bridge:enable` auto-start or `synthetic-held` weaken production safety?
+- Can `popup.js` or `background.js` expose privileged RPCs or silently bypass per-origin opt-in?
+
+Output rules:
+- Report only real defects (zero style opinions).
+- For each finding give: (a) severity (CRITICAL/HIGH/MEDIUM/LOW), (b) exact file & line/function, (c) trigger condition, (d) concrete impact, (e) minimal fix.
+- Rank most severe first. Maximum 8 findings. Be terse and concrete.
+- Do NOT edit any files. Read-only audit.

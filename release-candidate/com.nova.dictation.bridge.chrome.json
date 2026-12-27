@@ -1,0 +1,9 @@
+{
+    "name":  "com.nova.dictation.bridge",
+    "description":  "Nova local dictation bridge for Google Chrome",
+    "path":  "C:\\Users\\Administrator\\Workspace\\nova-cross-app-dev\\bridge\\native-host\\target\\release\\nova-native-host.exe",
+    "type":  "stdio",
+    "allowed_origins":  [
+                            "chrome-extension://ngbheddadbhgjhkpgfaaedonoklpggeh/"
+                        ]
+}

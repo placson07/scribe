@@ -1,0 +1,55 @@
+**8 integration defects identified.** Read-only static review of all 12 requested files. No files changed. Targeted vulnerability discovery and runtime verification were outside this review.
+
+### HIGH
+
+**1. Repeated captures register duplicate receivers**  
+`extension/background.js:42–46,83` · `extension/content.js:248–259,419–427`  
+- **Trigger:** Capture twice in the same document.
+- **Impact:** Multiple listeners generate independent tickets and respond to subsequent requests. Validation and delivery outcomes become inconsistent.
+- **Fix:** Make content-script initialization idempotent with a document-scoped installation guard.
+
+**2. Quarantine resolution is not correlated with the quarantined request**  
+`stage/bridge_broker.py:216–220,249–257`  
+- **Trigger:** A completed request ID is supplied while another delivery remains uncertain.
+- **Impact:** The broker clears quarantine without establishing that the outstanding delivery was resolved.
+- **Fix:** Store the quarantined request ID and require an exact match before checking its terminal ledger state.
+
+**3. Re-enabling the bridge discards quarantine state**  
+`stage/speech21.py:446–461` · `stage/bridge_broker.py:102–106`
+- **Trigger:** Enable an already enabled bridge following an uncertain delivery.
+- **Impact:** A new broker replaces the existing broker, losing its quarantine and ticket history.
+- **Fix:** Update the existing broker through `set_allowed_origins()` and preserve outstanding delivery state.
+
+**4. Native host and worker use different default session directories**  
+`bridge/native-host/src/main.rs:499–518` · `stage/speech21.py:34–42,451–457`
+- **Trigger:** Launch the native host without `NOVA_BRIDGE_PROFILE_DIR`.
+- **Impact:** The host searches an executable-relative `profile` directory while the worker writes under `stage/profiles/<name>`. Connection fails.
+- **Fix:** Establish one shared profile-discovery mechanism.
+
+### MEDIUM
+
+**5. Native host can remain blocked after pipe disconnection**  
+`bridge/native-host/src/main.rs:623–653`
+- **Trigger:** The server disconnects while the browser keeps native messaging stdin open and idle.
+- **Impact:** The reader thread sets `stop`, but the main thread remains inside blocking `read_frame()`. Host termination stalls.
+- **Fix:** Use interruptible stdin reads or explicitly cancel the pending read during shutdown.
+
+**6. Failed bridge startup leaves misleading enabled state**  
+`stage/speech21.py:438–457` · `bridge/pipe_server.py:450–454`
+- **Trigger:** Pipe creation or session-file publication fails during enable.
+- **Impact:** `bridge_server` remains assigned. Status reports enabled, and subsequent enable attempts skip startup.
+- **Fix:** Start a temporary server instance, clean up on failure, and assign the global only after successful initialization.
+
+**7. Unrelated browser activity cancels valid dictation targets**  
+`extension/background.js:28–40`
+- **Trigger:** Another tab closes or an unrelated frame navigates during dictation.
+- **Impact:** Global invalidation cancels the captured editor even when its document, focus and recipient remain unchanged.
+- **Fix:** Filter navigation and removal events by the captured tab, frame and document.
+
+**8. Unknown elevation produces invalid JSON**  
+`stage/desktop_adapters/uia_probe.cs:20–28,95–105`
+- **Trigger:** Process or token inspection fails.
+- **Impact:** The probe emits `"elevated":unknown`, invalidating the entire JSON result, including otherwise valid process entries.
+- **Fix:** Emit JSON `null` for unknown elevation and retain the existing fail-closed policy.
+
+**Verification boundary:** `desktop_policy.py:48–56` explicitly rejects elevated and unknown tokens. Actual Notepad enforcement depends on `keys21`, which is outside the requested scope. SQLite ledger internals and clipboard preservation likewise cannot be certified from these files alone.

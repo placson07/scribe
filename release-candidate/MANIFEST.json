@@ -1,0 +1,168 @@
+﻿{
+    "generated_at":  "2026-12-27T23:51:23.1764428+08:00",
+    "status":  "LIVE_APP_BRIDGE_READY_VERIFIED",
+    "extension_id":  "ngbheddadbhgjhkpgfaaedonoklpggeh",
+    "rollback_nova_1_9_1":  {
+                                "path":  "C:/Users/Administrator/Documents/Codex/2026-12-19/et-s-continue-my-nova-project/outputs/Nova-1.9.1.exe",
+                                "sha256":  "4D8B072FBB0FD2618A183849F56A75B7EB80138DBECC892EF661B5F7E142F156",
+                                "expected_sha256":  "4D8B072FBB0FD2618A183849F56A75B7EB80138DBECC892EF661B5F7E142F156",
+                                "intact":  true
+                            },
+    "files":  [
+                  {
+                      "path":  "stage/app/target/debug/nova-lab.exe",
+                      "size_bytes":  11120128,
+                      "sha256":  "46557DA6FD1F76C7697CC92512BAA737933D3B30473287DF99F7DABBD76BBE05"
+                  },
+                  {
+                      "path":  "stage/speech21.py",
+                      "size_bytes":  35112,
+                      "sha256":  "E0477948F6450E10A68F7D1220B32C5407511B062A6B4009467BA006346F729E"
+                  },
+                  {
+                      "path":  "stage/bridge_broker.py",
+                      "size_bytes":  12216,
+                      "sha256":  "83992E747FB4FDFBDDE4D2A689677D1D7824036F0CC601C0DD2065D3FFF872D1"
+                  },
+                  {
+                      "path":  "stage/notepad_delivery.py",
+                      "size_bytes":  1870,
+                      "sha256":  "B3C87D0E9E536A3A27070CF15023D7F6C4ED6544BF6A64D60E833388338F1FDA"
+                  },
+                  {
+                      "path":  "stage/recovery.py",
+                      "size_bytes":  5607,
+                      "sha256":  "2F5369F2298F7C61E3A8F974008F9F801293F92499CB3C1D9A6BA1383BE3D670"
+                  },
+                  {
+                      "path":  "stage/delivery_ledger.py",
+                      "size_bytes":  14396,
+                      "sha256":  "64C0CDEEEFD0F3EFB4419045F7C7B519A8E03E5C237C82CB89C14193890A7C03"
+                  },
+                  {
+                      "path":  "stage/keys21.py",
+                      "size_bytes":  14373,
+                      "sha256":  "592DABD14EF9AAFF850461BD4797796C841EDA5645D7009140BEABD9932FBB87"
+                  },
+                  {
+                      "path":  "stage/focus_monitor.py",
+                      "size_bytes":  965,
+                      "sha256":  "089EF9D78C237F2868C5D732B88D05D66EFC5D224252373863A88511ECA71096"
+                  },
+                  {
+                      "path":  "stage/instance_gate.py",
+                      "size_bytes":  1075,
+                      "sha256":  "9038BA96B68B5AA8B4F3AFED26AE75EBB29195750F1DA4831B05A507D9B9757F"
+                  },
+                  {
+                      "path":  "stage/infer14.py",
+                      "size_bytes":  4217,
+                      "sha256":  "1EE231B988EB6EE2B3BDBC2689FF19C4D3A5EA2BA6A1358478B5602D4DCEB86A"
+                  },
+                  {
+                      "path":  "stage/models18.py",
+                      "size_bytes":  4710,
+                      "sha256":  "5CD1F099BB935F13B57DDD858BB4C677E649945E661D1321EA937369B6CF8EA8"
+                  },
+                  {
+                      "path":  "stage/desktop_adapters/desktop_policy.py",
+                      "size_bytes":  2000,
+                      "sha256":  "DF5D1A5FB828BDBBD1FDCD4B4ABF2028F37E792255CF615FA64452CC226399DB"
+                  },
+                  {
+                      "path":  "stage/desktop_adapters/uia_probe.cs",
+                      "size_bytes":  5463,
+                      "sha256":  "4F83EA8B8C3CB8F2489824A31BB6321A02DB2860DED0D679C89061C9C8E577BF"
+                  },
+                  {
+                      "path":  "stage/desktop_adapters/uia_probe.exe",
+                      "size_bytes":  7680,
+                      "sha256":  "DE6F7EA5BE096AA21203280A9B963AC8BA2E35B71769EB8EF90AA85B8837F5E1"
+                  },
+                  {
+                      "path":  "bridge/pipe_server.py",
+                      "size_bytes":  31710,
+                      "sha256":  "FF80A7E9D8F90642CB97B8C5A80DDECCFE1C351C498CC9D2D1332A70C45A28AB"
+                  },
+                  {
+                      "path":  "bridge/native-host/src/main.rs",
+                      "size_bytes":  25261,
+                      "sha256":  "4462A1855A420DF2BCD3B5F7B82826F67579198256446B3B63EBA8B993D952CD"
+                  },
+                  {
+                      "path":  "bridge/native-host/target/release/nova-native-host.exe",
+                      "size_bytes":  241664,
+                      "sha256":  "EB843A5CEB64FD80F097AEC188383321C435CC58C6242E8D6A54081D49C0DFCD"
+                  },
+                  {
+                      "path":  "extension/manifest.json",
+                      "size_bytes":  1628,
+                      "sha256":  "A00D75C5748026FDE019EF51D8C9324BBE698C095BD14C4A85860AC66CADD376"
+                  },
+                  {
+                      "path":  "extension/background.js",
+                      "size_bytes":  10835,
+                      "sha256":  "348A74442AF032713E917E94354AE068E98A3DB4EC97B83D7059465DAA346FA2"
+                  },
+                  {
+                      "path":  "extension/content.js",
+                      "size_bytes":  18652,
+                      "sha256":  "74E2C7A740B86D28598466E5A9B7EDF0DE9B92132F1DFE8EED5A6BB33650FEE2"
+                  },
+                  {
+                      "path":  "extension/popup.html",
+                      "size_bytes":  2131,
+                      "sha256":  "071931961F246BEBAD1AF45011F68897ABA34BC074A9321E835DBF955DD153BB"
+                  },
+                  {
+                      "path":  "extension/popup.js",
+                      "size_bytes":  3993,
+                      "sha256":  "1694E8AB8BB724C5CC3C45DD38F1116AD38E2F23F35EEF7240A738F31C7630E2"
+                  },
+                  {
+                      "path":  "extension/icons/icon16.png",
+                      "size_bytes":  124,
+                      "sha256":  "86AC86319526841A405708AD792521E0AD2BB8D70517957C0DA78EAB82BD1499"
+                  },
+                  {
+                      "path":  "extension/icons/icon48.png",
+                      "size_bytes":  244,
+                      "sha256":  "71C567A9AB498CCD24E92BAD57DE7AA9952C6D174C85C84EBA1369228AD34D98"
+                  },
+                  {
+                      "path":  "extension/icons/icon128.png",
+                      "size_bytes":  562,
+                      "sha256":  "45C376DC9C72E3217D0DA389838155E37E30E3EDF63F792920B034E95F76088E"
+                  },
+                  {
+                      "path":  "extension/policies/registry.js",
+                      "size_bytes":  7463,
+                      "sha256":  "73571CD765BB68692109AC095B110A2AC16C60750F84F1604EFB6C6D15FD155B"
+                  },
+                  {
+                      "path":  "release-candidate/com.nova.dictation.bridge.chrome.json",
+                      "size_bytes":  411,
+                      "sha256":  "E8DD31873D413063E80B6D50B8B6457489A1958BEB0EBBE38F364E6791966C65"
+                  },
+                  {
+                      "path":  "release-candidate/com.nova.dictation.bridge.edge.json",
+                      "size_bytes":  412,
+                      "sha256":  "D3D9798EBA63AE2F0D6CD42D16ADA26DBFC41803AC6F92D9D697B93CED9F5BE9"
+                  },
+                  {
+                      "path":  "release-candidate/PERMISSIONS-AND-ORIGINS.md",
+                      "size_bytes":  3559,
+                      "sha256":  "45F959598D2FF75FEB1EAB2D8499D2065BC8284AE080968F9073FD619A19D80B"
+                  },
+                  {
+                      "path":  "release-candidate/install-review.ps1",
+                      "size_bytes":  2494,
+                      "sha256":  "AE4DF75E9279484B6554E5168896AF53EBC2558BFCBA811BFEE49F14961B5F12"
+                  },
+                  {
+                      "path":  "release-candidate/rollback-review.ps1",
+                      "size_bytes":  1551,
+                      "sha256":  "6FF04A2472C8C633C8FD66A34D9B99599583533176646417CF38BF43F84917B4"
+                  }
+              ]
+}

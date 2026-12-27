@@ -1,0 +1,45 @@
+**7 findings, ranked by severity.** Read-only audit. No files changed. Git history was unavailable, so the scope follows your change list.
+
+### 1. HIGH — First bridge delivery breaks subsequent recording
+- **Location** `stage/speech21.py:306, 634, 657` — `command()`
+- **Trigger** Any completed `outside` bridge delivery.
+- **Impact** The delivery result overwrites global `out`, which holds the audio file handle. Subsequent `start` and `reset` raise `Conflict`. Cleanup can also fail. **Reproduced with an isolated in-memory test.**
+- **Fix** Rename the delivery result to `delivery_result`.
+
+### 2. HIGH — Interrupted recordings retain stale browser targets
+- **Location** `stage/speech21.py:247–259, 339–341, 483–485, 619–628, 695–704`
+- **Trigger** Microphone interruption, heartbeat timeout, or recording startup failure following successful browser capture.
+- **Impact** The previous target survives. A subsequent external recording can reuse that target while its browser ticket remains valid, risking delivery to the previous editor.
+- **Fix** Call `_cancel_bridge_target()` on every interruption and failed startup. Bind each target to its recording ID.
+
+### 3. HIGH — Disabling and re-enabling loses quarantine
+- **Location** `stage/speech21.py:558–561, 573–579` — bridge enable/disable
+- **Trigger** Disable and re-enable the bridge while a delivery remains uncertain.
+- **Impact** The broker containing the quarantine is destroyed. Its replacement accepts new attempts for other records before explicit resolution.
+- **Fix** Preserve unresolved quarantine independently of the transport and restore it when creating a broker.
+
+### 4. MEDIUM — Capture can bind to the wrong browser connection
+- **Location** `bridge/pipe_server.py:713–728, 741`; `stage/speech21.py:104–114, 587–594`
+- **Trigger** Foreground changes between the initial browser check and RPC selection, or the capturing connection disconnects before target construction.
+- **Impact** Capture can select another browser or associate its ticket with an unrelated surviving connection. Subsequent validation or cancellation can reach the wrong session.
+- **Fix** Select and pin the connection once. Return its identity alongside the capture response. Reject disconnected targets without fallback.
+
+### 5. MEDIUM — Origin revocation sends cancellation to the wrong connection
+- **Location** `stage/speech21.py:563–571` — `revoke-origin`
+- **Trigger** Capture in Chrome, switch to Edge, then revoke the captured origin.
+- **Impact** Cancellation follows foreground routing. The original browser's ticket can remain active while Nova clears its local reference.
+- **Fix** Replace the cancellation block with `_cancel_bridge_target()`, which already passes the captured connection ID.
+
+### 6. MEDIUM — Native bridge does not automatically reconnect
+- **Location** `extension/background.js:207–238, 264–266`; `stage/app/ui/library.js:231`
+- **Trigger** Browser starts before Nova, or Nova restarts while the extension remains loaded.
+- **Impact** The native connection fails or disconnects. Nova's auto-enable cannot initiate reconnection from the browser. Dictation remains unavailable until another connection trigger or manual reconnect.
+- **Fix** Schedule bounded reconnect attempts with backoff after disconnection.
+
+### 7. MEDIUM — Focus loss during commit produces false quarantine
+- **Location** `extension/background.js:158–177, 225–226` — `handleCommit()`
+- **Trigger** Focus changes while `chrome.tabs.query()` is awaiting its result.
+- **Impact** `invalidateAll()` clears `session`. The resumed commit can dereference `null`, causing an `uncertain` response even though no commit reached the content script. Nova unnecessarily quarantines delivery.
+- **Fix** Snapshot the session before awaiting. Recheck its identity, cancellation state and route fence immediately afterward. Return `canceled-before-apply` if invalidated before dispatch.
+
+**Verification limits:** Live Edge/Chrome concurrency and native shutdown were not exercised. The review covers integration correctness and defensive behavior. It does not establish resistance to deliberate process impersonation or permission bypass.

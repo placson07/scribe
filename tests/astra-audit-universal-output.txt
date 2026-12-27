@@ -1,0 +1,39 @@
+**Six confirmed defects** from the read-only static audit, ranked by severity. No files modified. Runtime behavior was not tested.
+
+### 1. HIGH — Toggle stop overwrites the original destination
+- **Location:** `stage/speech21.py:518–525, 681–691`, `stage/app/ui/desktop.js:109–117`
+- **Trigger:** Start universal dictation in toggle mode, change windows, then press the shortcut to stop.
+- **Impact:** The stopping press recaptures the destination and resets `universal_target_record` to `None`. The record-binding check is skipped. Dictation can reach the wrong window.
+- **Fix:** Capture targets only when `not keys.tracking` and no recording is active. Reject missing record bindings.
+
+### 2. HIGH — Focus changes within the same window go undetected
+- **Location:** `stage/universal_delivery.py:251–265, 319–339`, `_target_matches()`
+- **Trigger:** Focus moves between editable controls within the same top-level window during delivery.
+- **Impact:** Subsequent chunks can enter another control while delivery still reports success.
+- **Fix:** Capture focused-element identity and verify it before every chunk and after completion. Return `uncertain` on any mid-write mismatch.
+
+### 3. HIGH — Input acceptance is incorrectly treated as confirmed insertion
+- **Location:** `stage/universal_delivery.py:337–339, 390–402`, `deliver_universal()`
+- **Trigger:** Windows accepts all input events, but the receiving application ignores or rejects them.
+- **Impact:** Nova marks the recording delivered and completes the ledger without evidence that text appeared. Pending recovery can be lost.
+- **Fix:** Require insertion verification before acknowledgment. Otherwise retain `uncertain`. [Microsoft SendInput documentation](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) confirms the return value measures queued input events.
+
+### 4. MEDIUM — Modifier protection expires after the initial check
+- **Location:** `stage/universal_delivery.py:309–335`, `send_unicode_chunked()`
+- **Trigger:** A modifier becomes pressed after the initial release check.
+- **Impact:** Remaining input can interact with the active keyboard state. The no-hotkey guarantee is unsupported.
+- **Fix:** Recheck modifiers immediately before every batch. Abort with `uncertain` once any input has been sent.
+
+### 5. MEDIUM — Unicode controls and line separators survive sanitization
+- **Location:** `stage/universal_delivery.py:223–229`, `sanitize_no_enter()`
+- **Trigger:** Text contains C1 controls, `U+0085`, `U+2028`, or `U+2029`.
+- **Impact:** Control characters or application-recognized line breaks reach the destination.
+- **Fix:** Reject Unicode category `Cc` and normalize `Zl` and `Zp` to spaces.
+
+### 6. LOW — Desktop self-test has a stale assertion
+- **Location:** `stage/app/ui/desktop.js:25, 267`, `desktopChecks()`
+- **Trigger:** Run desktop checks with review mode disabled.
+- **Impact:** `refreshKeepsRouting` expects `Verified`, but the displayed label now says `Universal dictation (no extensions)`. The test fails and skips subsequent checks.
+- **Fix:** Assert the current label or the underlying routing setting.
+
+**Scope limitation:** Credential and elevation bypass analysis was excluded. No defect was identified in normal 16-unit surrogate-pair chunking. Standalone `library.js` boot contains no extension initialization dependency.

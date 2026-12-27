@@ -1,0 +1,38 @@
+# Private / runtime user data (NEVER commit)
+stage/profiles/
+**/profiles/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+*.pcm
+*.wav
+*.gguf
+*.jsonl
+*.log
+*.tmp
+delivery.lock
+preferences.json
+controls.json
+engine14.json
+calibration14.json
+cleanup*.json
+bridge.session.json
+
+# Build outputs, binaries, and caches
+**/target/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.obj
+node_modules/
+__pycache__/
+*.pyc
+*.pyo
+
+# Unused legacy extension / bridge prototypes (kept locally only)
+bridge/
+extension/
+compat/

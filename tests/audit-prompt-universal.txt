@@ -1,0 +1,21 @@
+Perform a focused independent security & correctness audit of the NEW Wispr-Flow-style universal OS Unicode dictation implementation in C:\Users\Administrator\Workspace\nova-cross-app-dev:
+
+Files to inspect (read them before judging; do NOT guess):
+1. stage/universal_delivery.py
+2. stage/desktop_adapters/focus_guard.cs
+3. stage/speech21.py (specifically the universal_target capture/external/outside/cancel paths)
+4. stage/app/ui/library.js and stage/app/ui/desktop.js (standalone extension-free boot)
+
+Audit criteria:
+- Can Enter/Return/newlines/control chars or unintended Alt/Ctrl/Shift/Win hotkeys ever be injected?
+- Can password/PIN/OTP/credential windows bypass the guard?
+- Can elevation boundary (lower-privilege Nova -> elevated target) be bypassed?
+- Can mid-write focus change leave a stale target, double-send, or falsely report `delivered`?
+- Can UTF-16 surrogate pairs be corrupted across SendInput chunks?
+- Any race or bug between `universal_target`, `bridge_target`, and `keys.dest`?
+
+Output rules:
+- Report only real defects (zero style opinions).
+- For each finding give: (a) severity (CRITICAL/HIGH/MEDIUM/LOW), (b) exact file & line/function, (c) trigger condition, (d) concrete impact, (e) minimal fix.
+- Rank most severe first. Maximum 6 findings. Be terse and concrete.
+- Do NOT edit any files. Read-only audit.

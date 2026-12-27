@@ -1,0 +1,6 @@
+from pathlib import Path
+p=Path('work/cross_app_stage/real_notepad_test.py');s=p.read_text(encoding='utf-8-sig')
+s=s.replace('import ctypes,subprocess,tempfile,time,sys','import ctypes,subprocess,tempfile,time,sys,json')
+s=s.replace("        if pid.value==proc.pid:\n            candidate=keys.capture()", "        owned = pid.value == proc.pid\n        if not owned and pid.value:\n            # Check only process metadata, never document contents.\n            query = f\"Get-CimInstance Win32_Process -Filter 'ProcessId = {pid.value}' | Select-Object ProcessId,ParentProcessId | ConvertTo-Json -Compress\"\n            result = subprocess.run(['powershell','-NoProfile','-Command',query],capture_output=True,text=True,creationflags=subprocess.CREATE_NO_WINDOW)\n            try:\n                info=json.loads(result.stdout); owned=info.get('ParentProcessId')==proc.pid\n            except (ValueError,AttributeError): pass\n        if owned:\n            candidate=keys.capture()")
+s=s.replace("    if owned_blank and proc.poll() is None:\n        proc.terminate();proc.wait(timeout=5)","    # Leave Notepad open; a modern Notepad process can contain restored tabs.\n    pass")
+p.write_text(s,encoding='utf-8')
