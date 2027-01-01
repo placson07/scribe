@@ -1,6 +1,6 @@
 # Scribe
 
-Version **1.0.0**. A local Windows dictation app. English uses TinyASR. Taglish uses Whisper large v3. Audio stays on this PC.
+Version **1.0.0**. A local Windows dictation app. English uses TinyASR. Taglish uses Whisper large v3 turbo. Audio stays on this PC.
 
 - **Repo:** https://github.com/placson07/scribe
 - **Updates:** [Scribe releases](https://github.com/placson07/scribe/releases/latest)
@@ -13,7 +13,7 @@ Version **1.0.0**. A local Windows dictation app. English uses TinyASR. Taglish 
 
 ## Features
 
-- **Dictate:** English (TinyASR) or Taglish (Whisper large v3 on the NVIDIA GPU when Vulkan is available).
+- **Dictate:** English (TinyASR) or Taglish (Whisper large v3 turbo on the NVIDIA GPU when Vulkan is available).
 - **One shortcut at a time.** The other shortcut does nothing until you switch and save.
 - **Ideas** and **Insights** are on the module menu as upcoming screens.
 - **Save** stays off until a setting changes. After a successful save the screen says **Saved.** and the button turns off again.
@@ -21,7 +21,7 @@ Version **1.0.0**. A local Windows dictation app. English uses TinyASR. Taglish 
 
 ## Build
 
-English TinyASR ships in `stage\runtime\tinyasr` (the DLL and the English pack). Taglish does not. Choosing Taglish asks first. Whisper large v3 is 1.6 GB and stays off this repo. The smaller Taglish candidate is Whisper large v3 turbo at 845 MB.
+English TinyASR ships in `stage\runtime\tinyasr` (the DLL and the English pack). Taglish does not. Choosing Taglish asks first. Whisper large v3 turbo is 845 MB and stays off this repo.
 
 Requires the local Rust toolchain, Windows SDK, the `transcribe.cpp` DLLs for Taglish, and the project Python environment.
 

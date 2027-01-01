@@ -11,7 +11,26 @@ struct Worker(Child,BufReader<std::process::ChildStdout>);
 impl Drop for Worker { fn drop(&mut self) {let _=self.0.kill(); let _=self.0.wait();} }
 static WORKER: Mutex<Option<Worker>>=Mutex::new(None);
 fn speech_worker()->std::path::PathBuf{
+    if let Ok(exe)=std::env::current_exe(){
+        if let Some(dir)=exe.parent(){
+            let bundled=dir.join("stage").join("speech21.py");
+            if bundled.is_file(){return bundled;}
+        }
+    }
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("speech21.py")
+}
+fn python_launcher()->std::path::PathBuf{
+    if let Ok(exe)=std::env::current_exe(){
+        if let Some(dir)=exe.parent(){
+            let bundled=dir.join("python").join("python.exe");
+            if bundled.is_file(){return bundled;}
+        }
+    }
+    if let Ok(py)=std::env::var("NOVA_PY"){
+        let path=std::path::PathBuf::from(py);
+        if path.is_file(){return path;}
+    }
+    std::path::PathBuf::from(r"C:\Users\Administrator\Documents\Codex\2026-12-19\wja\work\bench\Scripts\python.exe")
 }
 fn request(cmd:String)->Result<String,String>{
     let mut slot=WORKER.lock().map_err(|_|"locked")?;
@@ -19,7 +38,7 @@ fn request(cmd:String)->Result<String,String>{
         let worker_path=speech_worker();
         if worker_path.file_name().and_then(|name|name.to_str())!=Some("speech21.py"){return Err("worker".into())}
         let worker=worker_path.to_str().ok_or("worker")?;
-        let mut c=Command::new(std::env::var("NOVA_PY").map_err(|_|"launcher")?)
+        let mut c=Command::new(python_launcher())
             .args(["-B",worker])
             .env("PYTHONIOENCODING","utf-8")
             .env("PYTHONUTF8","1")
@@ -85,11 +104,17 @@ fn main(){
         let _ver_handle=CreateMutexW(std::ptr::null(),0,ver_mutex.as_ptr());
     }
     {
-        let stage=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        let py_bench=std::path::Path::new(r"C:\Users\Administrator\Documents\Codex\2026-12-19\wja\work\bench\Scripts\python.exe");
         let worker=speech_worker();
+        let stage=worker.parent().expect("stage").to_path_buf();
+        let py_bench=python_launcher();
+        if !py_bench.is_file(){
+            let msg:Vec<u16>="Scribe could not find Python next to scribe.exe.\0".encode_utf16().collect();
+            let cap:Vec<u16>="Scribe\0".encode_utf16().collect();
+            unsafe{MessageBoxW(std::ptr::null_mut(),msg.as_ptr(),cap.as_ptr(),0x10);}
+            return
+        }
         if worker.file_name().and_then(|n|n.to_str())!=Some("speech21.py"){panic!("worker")}
-        std::env::set_var("NOVA_WORKER",worker);
+        std::env::set_var("NOVA_WORKER",&worker);
         std::env::set_var("NOVA_PY",py_bench);
         let stamp=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock").as_nanos();
         let requested=std::env::args().find_map(|x|x.strip_prefix("--stage-relaunch-test=").map(str::to_owned));

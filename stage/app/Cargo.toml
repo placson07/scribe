@@ -1,7 +1,11 @@
 [package]
-name="nova-lab"
+name="scribe"
 version="0.1.9"
 edition="2021"
+autobins=false
+[[bin]]
+name="scribe"
+path="src/main.rs"
 [build-dependencies]
 cc='=1.2.56'
 tauri-build="=2.6.3"

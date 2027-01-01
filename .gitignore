@@ -24,6 +24,7 @@ cleanup*.json
 bridge.session.json
 
 # Build outputs, binaries, and caches
+dist/
 **/target/
 *.exe
 *.dll

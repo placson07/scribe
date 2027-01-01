@@ -8,10 +8,21 @@ from contextlib import ExitStack
 root = Path(r'C:\Users\Administrator\Documents\Codex\2026-12-19\et-s-continue-my-nova-project')
 old = Path(r'C:\Users\Administrator\Documents\Codex\2026-12-19\wja')
 base = old / 'outputs' / 'Nova'
-native = base / 'native'
-os.environ['TRANSCRIBE_LIBRARY'] = str(native / 'transcribe.dll')
-dll = os.add_dll_directory(str(native))
-model = base / 'models' / 'whisper-large-v3-turbo-Q8_0.gguf'
+for native in (
+    Path(__file__).resolve().parent.parent / 'native',
+    base / 'native',
+):
+    transcribe = native / 'transcribe.dll'
+    if transcribe.is_file():
+        os.environ['TRANSCRIBE_LIBRARY'] = str(transcribe)
+        try:
+            os.add_dll_directory(str(native))
+        except (AttributeError, OSError):
+            pass
+        break
+model = Path(__file__).resolve().parent.parent / 'models' / 'whisper-large-v3-turbo-Q8_0.gguf'
+if not model.is_file():
+    model = base / 'models' / 'whisper-large-v3-turbo-Q8_0.gguf'
 
 from storage18 import Store, Conflict
 from scheduler18 import Scheduler
@@ -32,7 +43,10 @@ from instance_gate import InstanceGate
 from focus_monitor import FocusMonitor
 import recovery
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'bridge'))
-from pipe_server import BridgePipeServer
+try:
+    from pipe_server import BridgePipeServer
+except ImportError:
+    BridgePipeServer = None
 class StagingStore(Store):
     def import_old(self):
         # Never migrate or remove legacy pending files during isolated testing.
@@ -249,8 +263,8 @@ def stt_status():
     if speech_model() == 'taglish':
         from taglish_engine import info as taglish_info
         info = taglish_info()
-        active = dict(backend=info['backend'], name='Whisper large v3', id=None, threads=info['threads'], model='whisper-large-v3')
-        return dict(mode='taglish', active=active, hardware=engine.hardware_fn(), devices=[], reason='Taglish · Whisper large v3', engine_error=None, blocked=False, model='Whisper large v3', calibration=None)
+        active = dict(backend=info['backend'], name='Whisper large v3 turbo', id=None, threads=info['threads'], model='whisper-large-v3-turbo')
+        return dict(mode='taglish', active=active, hardware=engine.hardware_fn(), devices=[], reason='Taglish · Whisper large v3 turbo', engine_error=None, blocked=False, model='Whisper large v3 turbo', calibration=None)
     info = asr.info()
     active = None
     if info['ready']:
@@ -274,7 +288,7 @@ def load():
         prepare()
         info = taglish_info()
         where = 'GPU' if info['backend'] == 'vulkan' else 'CPU'
-        return dict(device='Whisper large v3', backend=info['backend'], reason='Taglish. Whisper large v3 on ' + where + '.', threads=info['threads'])
+        return dict(device='Whisper large v3 turbo', backend=info['backend'], reason='Taglish. Whisper large v3 turbo on ' + where + '.', threads=info['threads'])
     info = asr.prepare()
     return dict(device='TinyASR English', backend='cpu', reason=asr.reason, threads=info['threads'])
 
@@ -693,7 +707,7 @@ def set_speech_model(name):
     tmp = path.with_suffix('.tmp')
     tmp.write_text(json.dumps({'model': name}), 'utf8')
     os.replace(tmp, path)
-    return dict(model=name, label='English · TinyASR' if name == 'tinyasr' else 'Taglish · Whisper large v3')
+    return dict(model=name, label='English · TinyASR' if name == 'tinyasr' else 'Taglish · Whisper large v3 turbo')
 
 def transcribe_pcm(data):
     if speech_model() == 'taglish':
@@ -990,7 +1004,7 @@ def command(cmd):
         return offer()
     if cmd == 'speech-model':
         name = speech_model()
-        return dict(model=name, label='English · TinyASR' if name == 'tinyasr' else 'Taglish · Whisper large v3')
+        return dict(model=name, label='English · TinyASR' if name == 'tinyasr' else 'Taglish · Whisper large v3 turbo')
     if cmd.startswith('speech-model:'):
         if stream:
             raise Conflict()
@@ -1074,6 +1088,8 @@ def command(cmd):
             origins = set(req.get('origins') or DEFAULT_BRIDGE_ORIGINS)
             host_exe = Path(req.get('host_exe') or (Path(__file__).resolve().parent.parent / 'bridge' / 'native-host' / 'target' / 'release' / 'nova-native-host.exe'))
             ext_id = str(req.get('extension_id') or PINNED_EXTENSION_ID)
+            if BridgePipeServer is None:
+                return dict(enabled=False, reason='bridge_unavailable')
             if bridge_server is None:
                 env_session = os.environ.get('NOVA_BRIDGE_PROFILE_DIR')
                 if env_session:
