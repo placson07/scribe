@@ -31,14 +31,26 @@ async function refreshDictionary(){
  try{renderDictionary((await call('dictionary')).terms)}
  catch{}
 }
-$('dictionaryAdd').onclick=async()=>{
- const text=$('dictionaryInput').value.trim()
+async function addDictionaryWord(){
+ const input=$('dictionaryInput')
+ const text=(input.value||'').trim()
  if(!text)return
  try{
   const data=await call('dictionary-add:'+JSON.stringify({text}))
-  $('dictionaryInput').value=''
+  const saved=(data.terms||[]).some(row=>(row.text||'').toLowerCase()===text.toLowerCase())
+  if(data.added&&data.added.length){
+   input.value=''
+   $('dictionaryNote').textContent='Added '+data.added.join(', ')+'.'
+  }else if(saved){
+   $('dictionaryNote').textContent=text+' is already saved.'
+  }else{
+   $('dictionaryNote').textContent='Use a word or name.'
+  }
   renderDictionary(data.terms)
-  $('dictionaryNote').textContent=data.added&&data.added.length?'Added '+data.added.join(', ')+'.':text+' is already saved.'
  }catch{$('dictionaryNote').textContent='Could not add that word.'}
 }
+$('dictionaryAdd').onclick=()=>{void addDictionaryWord()}
+$('dictionaryInput').addEventListener('keydown',e=>{
+ if(e.key==='Enter'){e.preventDefault();void addDictionaryWord()}
+})
 $('dictionaryPanel').addEventListener('toggle',()=>{if($('dictionaryPanel').open)refreshDictionary()})

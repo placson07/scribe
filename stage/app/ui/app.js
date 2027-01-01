@@ -7,6 +7,18 @@ const call=async cmd=>{
 }
 let testFocus=false,localActive=true
 let state='init',epoch=0,token=null,clip=0,abort=false,heldKey=false,diagnosticCurrent=false
+let recordBox=null
+function pickBox(){
+ const idea=$('ideaText'),view=$('view-ideas')
+ if(idea&&view&&!view.hidden)return idea
+ return draft
+}
+function scribeBox(){return recordBox||pickBox()}
+function mirrorIdeaStatus(){
+ const el=$('ideaStatus'),view=$('view-ideas')
+ if(!el||!view||view.hidden)return
+ el.textContent=$('status').textContent
+}
 const now=()=>performance.now()
 function show(next,msg){
  state=next;updateDesktop(next,msg||$('status').textContent||'Ready');engineBusy(next);cleanupBusy(next);$('library').disabled=!['ready','held','error'].includes(next);if(msg)$('status').textContent=msg
@@ -15,8 +27,17 @@ function show(next,msg){
  sample.disabled=next!=='ready'
  cancelBtn.disabled=!['starting','recording','working'].includes(next)
  for(const key of ['retry','resolved','later','discard'])$(key).disabled=next!=='held'
+ const ideaTalk=$('ideaTalk')
+ if(ideaTalk){
+  ideaTalk.disabled=!['ready','recording'].includes(next)
+  ideaTalk.classList.toggle('live',next==='recording')
+  ideaTalk.textContent=next==='recording'?'Stop':'Record'
+ }
+ if(typeof syncIdeaSave==='function')syncIdeaSave()
+ mirrorIdeaStatus()
 }
 function ready(msg='Ready · Microphone standing by'){
+ recordBox=null
  $('recovery').hidden=true;$('held').textContent='';show('ready',msg)
 }
 async function hold(text,id=null){
@@ -24,10 +45,11 @@ async function hold(text,id=null){
  const failed=id||pendingId
  pendingId=null
  if(text){
+  const box=recordBox||draft
   suppressLearn=true
-  draft.value=text
+  box.value=text
   suppressLearn=false
-  draftAtInsert=text
+  if(box===draft)draftAtInsert=text
  }
  try{if(failed)await db('delete',failed)}catch{}
  badge(0)
@@ -39,14 +61,16 @@ async function recover(){
  finally{await diagnosticStatus()}
 }
 function target(){
- if(document.activeElement!==draft||(!testFocus&&(!localActive||!document.hasFocus()))||draft.readOnly||draft.disabled)return null
- return {epoch,value:draft.value,a:draft.selectionStart,b:draft.selectionEnd}
+ const box=scribeBox()
+ if(document.activeElement!==box||(!testFocus&&(!localActive||!document.hasFocus()))||box.readOnly||box.disabled)return null
+ return {epoch,value:box.value,a:box.selectionStart,b:box.selectionEnd}
 }
 function deliver(dest,text){
+ const box=scribeBox()
  const cur=target()
  if(!dest||typeof dest==='string'||!cur||JSON.stringify(cur)!==JSON.stringify(dest)||!text)return false
- draft.setRangeText(text,dest.a,dest.b,'end')
- return draft.value===dest.value.slice(0,dest.a)+text+dest.value.slice(dest.b)
+ box.setRangeText(text,dest.a,dest.b,'end')
+ return box.value===dest.value.slice(0,dest.a)+text+dest.value.slice(dest.b)
 }
 draft.addEventListener('blur',()=>epoch++)
 draft.addEventListener('input',()=>epoch++)
@@ -55,7 +79,7 @@ async function discard(){
  const id=pendingId
  clearLive()
  try{if(id)await db('delete',id);else await call('discard')}catch{}
- pendingId=null;badge(0);ready();if(document.hasFocus())draft.focus()
+ pendingId=null;badge(0);ready();if(document.hasFocus())pickBox().focus()
 }
 async function run(cmd,dest){
  const retryId=pendingId
@@ -67,11 +91,12 @@ async function run(cmd,dest){
   if(result.delivered){liveBase=null;await refreshEngine();pendingId=null;await refresh();ready();badge(0);return}
   if(liveBase&&dest&&typeof dest!=='string'&&!liveLocked){
    const spoken=result.text||''
+   const box=scribeBox()
    suppressLearn=true
-   draft.value=liveBase.value.slice(0,liveBase.a)+spoken+liveBase.value.slice(liveBase.b)
+   box.value=liveBase.value.slice(0,liveBase.a)+spoken+liveBase.value.slice(liveBase.b)
    suppressLearn=false
-   draftAtInsert=draft.value
-   try{draft.setSelectionRange(liveBase.a+spoken.length,liveBase.a+spoken.length)}catch{}
+   if(box===draft)draftAtInsert=box.value
+   try{box.setSelectionRange(liveBase.a+spoken.length,liveBase.a+spoken.length)}catch{}
    liveBase=null
    const ms=Math.round(now()-t)
    $('meter').textContent=ms+' ms'
@@ -87,7 +112,7 @@ async function run(cmd,dest){
   await refreshEngine();
   if(result.id){await db('ack',result.id);pendingId=null;await refresh()}
   ready();badge(0)
-  draftAtInsert=draft.value
+  if(scribeBox()===draft)draftAtInsert=draft.value
  }catch{clearLive();await refreshEngine();await recover();badge(14)}
  finally{diagnosticCurrent=false;await diagnosticStatus()}
 }
@@ -113,25 +138,38 @@ draft.addEventListener('input',()=>{
  clearTimeout(learnTimer)
  learnTimer=setTimeout(learnCorrection,800)
 })
+const ideaTextEl=$('ideaText')
+if(ideaTextEl){
+ ideaTextEl.addEventListener('blur',()=>epoch++)
+ ideaTextEl.addEventListener('input',()=>{
+  epoch++
+  if(suppressLearn){if(typeof syncIdeaSave==='function')syncIdeaSave();return}
+  if(state==='recording')liveLocked=true
+  if(typeof syncIdeaSave==='function')syncIdeaSave()
+ })
+}
 function showLive(text){
  if(!text)return
- if(liveLocked||!liveBase||typeof token==='string'){$('status').textContent='Listening';return}
+ if(liveLocked||!liveBase||typeof token==='string'){$('status').textContent='Listening';mirrorIdeaStatus();return}
+ const box=scribeBox()
  const next=liveBase.value.slice(0,liveBase.a)+text+liveBase.value.slice(liveBase.b)
- if(draft.value!==next){
+ if(box.value!==next){
   suppressLearn=true
-  draft.value=next
+  box.value=next
   suppressLearn=false
   const caret=liveBase.a+text.length
-  try{draft.setSelectionRange(caret,caret)}catch{}
+  try{box.setSelectionRange(caret,caret)}catch{}
  }
  $('status').textContent='Listening'
+ mirrorIdeaStatus()
 }
 function clearLive(){
  if(!liveBase)return
+ const box=scribeBox()
  suppressLearn=true
- draft.value=liveBase.value
+ box.value=liveBase.value
  suppressLearn=false
- try{draft.setSelectionRange(liveBase.a,liveBase.b)}catch{}
+ try{box.setSelectionRange(liveBase.a,liveBase.b)}catch{}
  liveBase=null
 }
 async function begin(kind='draft',toggle=true){
@@ -143,11 +181,13 @@ async function begin(kind='draft',toggle=true){
  if(state!=='ready')return
  pendingId=null;toggleTake=toggle
  if(kind==='draft'){
-  if(document.activeElement!==draft)draft.focus()
+  const box=pickBox()
+  if(document.activeElement!==box)box.focus()
   if(!localActive)localActive=document.hasFocus()
   token=target()
-  if(!token){localActive=true;token={epoch,value:draft.value,a:draft.selectionStart,b:draft.selectionEnd}}
- }else token=kind
+  if(!token){localActive=true;token={epoch,value:box.value,a:box.selectionStart,b:box.selectionEnd}}
+  recordBox=box
+ }else{token=kind;recordBox=null}
  if(!token)return
  liveLocked=false
  liveBase=typeof token==='object'?{value:token.value,a:token.a,b:token.b}:null

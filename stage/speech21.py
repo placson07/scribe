@@ -1,5 +1,5 @@
 """Local Nova worker (Phase 1.5). Input commands use stdin only. No network or clipboard."""
-import sys, os, json, time, io, wave, zipfile, hashlib, array, ctypes, re, threading, queue
+import sys, os, json, time, io, wave, zipfile, hashlib, array, ctypes, re, threading, queue, subprocess, urllib.request
 from dataclasses import replace as dc_replace
 from pathlib import Path
 from time import perf_counter as clock
@@ -186,6 +186,49 @@ def _run_cleanup(raw_text, mode=None, style=None):
         style=cleanup_cfg.style if style is None else style,
         warning=use_warn,
     )
+
+
+def _version_key(value):
+    nums = []
+    for part in str(value or '').lstrip('vV').split('.'):
+        digits = ''
+        for ch in part:
+            if ch.isdigit():
+                digits += ch
+            else:
+                break
+        nums.append(int(digits or 0))
+    while len(nums) < 3:
+        nums.append(0)
+    return tuple(nums[:3])
+
+
+def _update_check():
+    current = '1.0.0'
+    latest_msg = 'You are on the latest version.'
+    url = 'https://api.github.com/repos/placson07/scribe/releases/latest'
+    token = os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN') or ''
+    if not token:
+        try:
+            token = subprocess.check_output(['gh', 'auth', 'token'], text=True, stderr=subprocess.DEVNULL, timeout=5).strip()
+        except Exception:
+            token = ''
+    req = urllib.request.Request(url, headers={'User-Agent': 'Scribe/' + current, 'Accept': 'application/vnd.github+json'})
+    if token:
+        req.add_header('Authorization', 'Bearer ' + token)
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+    except Exception:
+        return dict(current=current, latest=current, update=False, url='', message=latest_msg)
+    if data.get('draft') or data.get('prerelease'):
+        return dict(current=current, latest=current, update=False, url='', message=latest_msg)
+    tag = str(data.get('tag_name') or current)
+    newer = _version_key(current) < _version_key(tag)
+    page = data.get('html_url') or 'https://github.com/placson07/scribe/releases/latest'
+    if not newer:
+        return dict(current=current, latest=tag.lstrip('vV'), update=False, url='', message=latest_msg)
+    return dict(current=current, latest=tag.lstrip('vV'), update=True, url=page, message='Version ' + tag + ' is available.')
 
 
 def words(s):
@@ -1181,6 +1224,10 @@ def command(cmd):
             result['delivery_reason'] = reason
             if state == 'delivered':
                 result['delivered'] = True
+                try:
+                    store.note_usage(result.get('id'), ut.exe_name)
+                except Exception:
+                    pass
             return result
         if bridge_target is not None:
             tgt = bridge_target
@@ -1323,21 +1370,23 @@ def command(cmd):
     if cmd == 'dictionary':
         return dict(terms=lexicon.list())
     if cmd.startswith('dictionary-add:'):
-        added = lexicon.add_manual(json.loads(cmd[16:]).get('text', ''))
+        added = lexicon.add_manual(json.loads(cmd[len('dictionary-add:'):]).get('text', ''))
         asr.set_bias(lexicon.context())
         return dict(added=added, terms=lexicon.list())
     if cmd.startswith('dictionary-remove:'):
-        lexicon.remove(json.loads(cmd[19:]).get('text', ''))
+        lexicon.remove(json.loads(cmd[len('dictionary-remove:'):]).get('text', ''))
         asr.set_bias(lexicon.context())
         return dict(terms=lexicon.list())
     if cmd.startswith('dictionary-learn:'):
-        req = json.loads(cmd[18:])
+        req = json.loads(cmd[len('dictionary-learn:'):])
         added = lexicon.learn(req.get('original', ''), req.get('edited', ''))
         if added:
             asr.set_bias(lexicon.context())
         return dict(added=added, terms=lexicon.list())
     if cmd == 'seq':
         return dict(seq=ctypes.windll.user32.GetClipboardSequenceNumber())
+    if cmd == 'update-check':
+        return _update_check()
     raise ValueError()
 
 

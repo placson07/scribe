@@ -119,28 +119,36 @@ if($('saveSpeech'))$('saveSpeech').onclick=async()=>{
   try{const x=await call('speech-model:'+$('speechModel').value);savedSpeech=$('speechModel').value;$('speechNote').textContent='Saved.';if($('engineName'))$('engineName').textContent=x.label;syncSaveButtons()}
   catch{$('speechNote').textContent='Could not save the speech model.'}
 }
-$('hide').onclick=()=>{localActive=false;return native('hide')}
-$('pause').onclick=()=>trayAction('pause')
-$('quit').onclick=()=>trayAction('quit')
-const UPDATE_URL='https://github.com/placson07/scribe/releases/latest'
+if($('hide'))$('hide').onclick=()=>{localActive=false;return native('hide')}
+let updateReady=null
+let currentModule='dictate'
 function showModule(name){
- if(['recording','starting','working'].includes(state)&&name!=='dictate')return
- for(const id of ['dictate','ideas','insights']){const view=$('view-'+id);if(view)view.hidden=id!==name}
+ if(['recording','starting','working'].includes(state)&&name!==currentModule)return
+ currentModule=name
+ for(const id of ['dictate','ideas','insights','settings']){const view=$('view-'+id);if(view)view.hidden=id!==name}
  document.querySelectorAll('#moduleNav button').forEach(btn=>btn.classList.toggle('active',btn.dataset.view===name))
+ if(name==='ideas'&&typeof refreshIdeas==='function')void refreshIdeas()
 }
 if($('moduleNav'))$('moduleNav').addEventListener('click',event=>{
  const btn=event.target.closest('button')
  if(btn&&btn.dataset.view)showModule(btn.dataset.view)
 })
-if($('checkUpdate'))$('checkUpdate').onclick=()=>call('native:open:'+UPDATE_URL)
+if($('checkUpdate'))$('checkUpdate').onclick=async()=>{
+ if(updateReady){await call('native:open:'+updateReady);return}
+ if($('updateNote'))$('updateNote').textContent='Checking the latest version…'
+ try{
+  const info=await call('update-check')
+  if($('updateNote'))$('updateNote').textContent=info.message
+  if(info.update&&info.url){updateReady=info.url;$('checkUpdate').textContent='Install update'}
+ }catch{if($('updateNote'))$('updateNote').textContent='Could not check for an update.'}
+}
 $('leave').onclick=()=>native('exit')
 $('stay').onclick=()=>$('exitPanel').close()
 function updateDesktop(next,msg){
  const idle=['ready','held'].includes(next)
- for(const key of ['pause','previewOverlay','refreshDevices'])$(key).disabled=!idle
+ for(const key of ['previewOverlay','refreshDevices']){if($(key))$(key).disabled=!idle}
  if($('speechModel'))$('speechModel').disabled=!idle
  syncSaveButtons()
- $('pause').textContent=paused?'Resume shortcut':'Pause shortcut'
  native('tray:'+(paused?'Shortcut paused':next==='recording'?'Listening':next==='ready'?'Ready · '+$('combo').textContent:'Scribe'))
 }
 window.trayAction=async id=>{
@@ -197,13 +205,13 @@ async function pollOnce(){
    }else if(r.event==='double'){
     if(state==='ready'&&!$('panel').open&&!$('exitPanel').open){
      if(r.external)await begin('outside',true)
-     else{localActive=true;draft.focus();await begin('draft',true)}
+     else{localActive=true;pickBox().focus();await begin('draft',true)}
     }
    }else if(r.event==='press'){
     if(document.hasFocus())localActive=true
     const ownWindow=document.hasFocus()&&(localActive||testFocus)
     if(state==='ready'&&!$('panel').open&&!$('exitPanel').open&&(r.external||target()||controls.review||ownWindow)){
-     if(ownWindow&&!r.external&&!controls.review&&document.activeElement!==draft)draft.focus()
+     if(ownWindow&&!r.external&&!controls.review&&document.activeElement!==pickBox())pickBox().focus()
      await begin(r.external?'outside':(target()||(ownWindow&&!controls.review))?'draft':'review',controls.mode==='toggle')
     }else if(!['starting','recording'].includes(state)){
      await call('reset')

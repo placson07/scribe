@@ -140,7 +140,7 @@ fn action(app:&tauri::AppHandle,id:&str){
 fn desktop(app:&mut tauri::App)->Result<(),Box<dyn std::error::Error>>{
  if unsafe{overlay_init()}==0{return Err("Unable to create recording indicator".into())}
  let menu=Menu::new(app)?;
- for (id,name) in [("open","Open Scribe"),("record","Record / Stop"),("cancel","Cancel recording"),("pause","Pause / resume shortcut"),("preferences","Microphone and shortcut"),("quit","Quit Scribe")]{
+ for (id,name) in [("open","Open Scribe"),("record","Record / Stop"),("cancel","Cancel recording"),("preferences","Microphone and shortcut"),("quit","Quit Scribe")]{
     let item=MenuItem::with_id(app,id,name,true,None::<&str>)?;
     menu.append(&item)?;
  }
@@ -191,7 +191,7 @@ fn native(app:&tauri::AppHandle,cmd:&str)->Result<String,String>{
  }
  else if cmd=="startup"{return Ok(std::env::args().any(|v|v=="--tray").to_string())}
  else if let Some(url)=cmd.strip_prefix("open:"){
-  if url!="https://github.com/placson07/scribe/releases/latest"{return Err("invalid".into())}
+  if !url.starts_with("https://github.com/placson07/scribe/releases/"){return Err("invalid".into())}
   let op:Vec<u16>="open\0".encode_utf16().collect();
   let file:Vec<u16>=format!("{url}\0").encode_utf16().collect();
   let rc=unsafe{ShellExecuteW(std::ptr::null_mut(),op.as_ptr(),file.as_ptr(),std::ptr::null(),std::ptr::null(),1)} as isize;

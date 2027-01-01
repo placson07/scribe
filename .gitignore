@@ -17,6 +17,7 @@ stage/profiles/
 delivery.lock
 preferences.json
 controls.json
+dictionary.json
 engine14.json
 calibration14.json
 cleanup*.json

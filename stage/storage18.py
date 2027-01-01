@@ -7,11 +7,30 @@ class Store(Base):
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)
         self.session={'dictations':0,'words':0,'audio_ms':0,'unknown_duration':0}
+        with self.db:
+            self.db.execute("""CREATE TABLE IF NOT EXISTS usage(
+                id INTEGER PRIMARY KEY,
+                at REAL NOT NULL,
+                words INTEGER NOT NULL,
+                audio_ms INTEGER,
+                app TEXT NOT NULL
+            )""")
     def _stats(self,uid):
         row=self.db.execute("""SELECT v.body,(SELECT SUM(end_ms-start_ms) FROM segments WHERE record=r.id)
             FROM records r JOIN versions v ON v.record=r.id AND v.revision=r.rev WHERE r.id=?""",(uid,)).fetchone()
         if not row:return None
         return dict(words=len(tokens(row[0])),audio_ms=row[1])
+    def _write_usage(self,stats,app):
+        name=' '.join(str(app or 'Scribe').split())[:80] or 'Scribe'
+        with self.db:
+            self.db.execute(
+                "INSERT INTO usage(at,words,audio_ms,app) VALUES(?,?,?,?)",
+                (self.clock(),int(stats['words'] or 0),stats['audio_ms'],name),
+            )
+    def note_usage(self,uid,app='Scribe'):
+        """Aggregate only. The spoken text is not stored."""
+        stats=self._stats(uid)
+        if stats:self._write_usage(stats,app)
     def ack(self,uid):
         stats=self._stats(uid)
         super().ack(uid)
@@ -19,6 +38,7 @@ class Store(Base):
             self.session['dictations']+=1;self.session['words']+=stats['words']
             if stats['audio_ms'] is None:self.session['unknown_duration']+=1
             else:self.session['audio_ms']+=stats['audio_ms']
+            self._write_usage(stats,'Scribe')
     def defer_resource(self,uid,reason):
         with self.db:
             self.db.execute("UPDATE jobs SET error=? WHERE id=? AND state IN ('queued','failed')",(reason,uid))
