@@ -116,6 +116,25 @@ if($('speechModel'))$('speechModel').onchange=()=>{
 }
 if($('saveSpeech'))$('saveSpeech').onclick=async()=>{
   if(!['ready','held'].includes(state)||!speechDirty())return
+  if($('speechModel').value==='taglish'){
+   try{
+    const offer=await call('taglish-offer')
+    if(!offer.present){
+     $('speechModel').value=savedSpeech
+     $('speechNote').textContent=offer.message
+     syncSaveButtons()
+     return
+    }
+    if(!confirm(offer.message)){
+     $('speechModel').value=savedSpeech
+     syncSaveButtons()
+     return
+    }
+   }catch{
+    $('speechNote').textContent='Could not check the Taglish model.'
+    return
+   }
+  }
   try{const x=await call('speech-model:'+$('speechModel').value);savedSpeech=$('speechModel').value;$('speechNote').textContent='Saved.';if($('engineName'))$('engineName').textContent=x.label;syncSaveButtons()}
   catch{$('speechNote').textContent='Could not save the speech model.'}
 }

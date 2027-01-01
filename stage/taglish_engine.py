@@ -10,6 +10,18 @@ from pathlib import Path
 
 PATH = Path(r"C:\Users\Administrator\Documents\Codex\2026-12-19\wja\outputs\Nova\models\whisper-large-v3-Q8_0.gguf")
 DIGEST = "2fa1a5f179f8a511a53e2108db270aa4af3ce08cd976af4180e2854666bb4ba3"
+# Turbo is the smaller Taglish candidate. It is not downloaded or switched in automatically.
+TURBO_NOTE = "Whisper large v3 turbo is 845 MB and still mixes English and Tagalog. Large v3 is 1.6 GB."
+
+
+def offer():
+    """Tell the user Taglish is optional. Do not download the weights."""
+    present = PATH.is_file()
+    if present:
+        message = "Use Taglish? It loads Whisper large v3, about 1.6 GB, from this PC. " + TURBO_NOTE
+    else:
+        message = "Taglish is not included. Whisper large v3 is 1.6 GB and is not on this PC. " + TURBO_NOTE + " Scribe stays on English."
+    return dict(present=present, name="Whisper large v3", message=message)
 
 _stack = ExitStack()
 _session = None

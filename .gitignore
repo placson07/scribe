@@ -27,6 +27,8 @@ bridge.session.json
 **/target/
 *.exe
 *.dll
+!stage/runtime/tinyasr/tinyasr.dll
+stage/runtime/tinyasr/unpacked/
 *.pdb
 *.lib
 *.exp

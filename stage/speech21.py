@@ -985,6 +985,9 @@ def command(cmd):
     if cmd in ('receipt:ready', 'receipt:held'):
         (root / 'work' / 'demo-status.log').write_text(cmd)
         return {}
+    if cmd == 'taglish-offer':
+        from taglish_engine import offer
+        return offer()
     if cmd == 'speech-model':
         name = speech_model()
         return dict(model=name, label='English · TinyASR' if name == 'tinyasr' else 'Taglish · Whisper large v3')

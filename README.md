@@ -21,7 +21,9 @@ Version **1.0.0**. A local Windows dictation app. English uses TinyASR. Taglish 
 
 ## Build
 
-Requires the local Rust toolchain, Windows SDK, the `transcribe.cpp` DLLs, the TinyASR English pack, the Whisper large v3 weights, and the project Python environment. Those weights are not stored in this repo.
+English TinyASR ships in `stage\runtime\tinyasr` (the DLL and the English pack). Taglish does not. Choosing Taglish asks first. Whisper large v3 is 1.6 GB and stays off this repo. The smaller Taglish candidate is Whisper large v3 turbo at 845 MB.
+
+Requires the local Rust toolchain, Windows SDK, the `transcribe.cpp` DLLs for Taglish, and the project Python environment.
 
 ```powershell
 Push-Location stage\app

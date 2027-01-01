@@ -139,7 +139,7 @@ main{padding-top:24px}h1{font:500 16px 'Segoe UI';margin-top:16px}#draft{height:
 <small id="help">Automatic follows the Windows default. Refresh after connecting a new device. Wake listening stays off.</small>
 <section><button id="saveControls" disabled>Save controls</button><button id="refreshDevices">Refresh inputs</button><button id="previewOverlay" hidden>Preview indicator</button></section>
 <small id="deviceInfo" role="status"></small></details><details id="speechPanel" open><summary>Speech</summary>
-<p>English uses TinyASR. Taglish uses Whisper large v3, which can mix English and Tagalog. Live words stay in this box. Other apps receive the finished sentence.</p>
+<p>English uses TinyASR, included with Scribe. Taglish mixes English and Tagalog and asks before it uses the extra model. Live words stay in this box. Other apps receive the finished sentence.</p>
 <label>Model <select id="speechModel"><option value="tinyasr">English · TinyASR</option><option value="taglish">Taglish · Whisper large v3</option></select></label>
 <button id="saveSpeech" type="button" disabled>Save</button>
 <small id="speechNote" role="status"></small>

@@ -13,13 +13,17 @@ from pathlib import Path
 
 from engine14 import EngineError
 
-FORK = Path(r"C:\Users\Administrator\Workspace\tinyasr")
-DLL_PATH = FORK / "target" / "release" / "tinyasr.dll"
 PACK = "en-ru-uk"
 LANG = "en"
-ASR_GZ = FORK / "models" / f"{PACK}.tzf.gz"
-VAD_GZ = FORK / "models" / "silero_vad.onnx.gz"
-CACHE = FORK / "models" / "unpacked"
+# Shipped with Scribe. The Workspace fork is only a fallback on this PC.
+BUNDLED = Path(__file__).resolve().parent / "runtime" / "tinyasr"
+FORK = Path(r"C:\Users\Administrator\Workspace\tinyasr")
+ROOT = BUNDLED if (BUNDLED / "tinyasr.dll").is_file() else FORK / "target" / "release"
+DLL_PATH = ROOT / "tinyasr.dll" if ROOT == BUNDLED else FORK / "target" / "release" / "tinyasr.dll"
+_MODEL_ROOT = BUNDLED if (BUNDLED / f"{PACK}.tzf.gz").is_file() else FORK / "models"
+ASR_GZ = _MODEL_ROOT / f"{PACK}.tzf.gz"
+VAD_GZ = _MODEL_ROOT / "silero_vad.onnx.gz"
+CACHE = BUNDLED / "unpacked"
 
 
 def _gunzip(src, dest):
