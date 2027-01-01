@@ -20,11 +20,16 @@ function ready(msg='Ready · Microphone standing by'){
  $('recovery').hidden=true;$('held').textContent='';show('ready',msg)
 }
 async function hold(text,id=null){
- if(id)pendingId=id
- const failed=pendingId
+ liveBase=null
+ const failed=id||pendingId
  pendingId=null
- clearLive()
- try{if(failed)await db('delete',failed);else await call('discard')}catch{}
+ if(text){
+  suppressLearn=true
+  draft.value=text
+  suppressLearn=false
+  draftAtInsert=text
+ }
+ try{if(failed)await db('delete',failed)}catch{}
  badge(0)
  ready()
 }
@@ -60,7 +65,7 @@ async function run(cmd,dest){
   const result=cmd==='retry'?await db('retry',retryId):await call(cmd)
   if(abort){if(result.id){pendingId=result.id;await discard();}else ready();return}
   if(result.delivered){liveBase=null;await refreshEngine();pendingId=null;await refresh();ready();badge(0);return}
-  if(liveBase&&dest&&typeof dest!=='string'){
+  if(liveBase&&dest&&typeof dest!=='string'&&!liveLocked){
    const spoken=result.text||''
    suppressLearn=true
    draft.value=liveBase.value.slice(0,liveBase.a)+spoken+liveBase.value.slice(liveBase.b)
@@ -87,7 +92,7 @@ async function run(cmd,dest){
  finally{diagnosticCurrent=false;await diagnosticStatus()}
 }
 async function diagnosticStatus(){return null}
-let stopRequested=false,beginLock=false,liveBase=null,draftAtInsert='',learnTimer=0,suppressLearn=false
+let stopRequested=false,beginLock=false,liveBase=null,liveLocked=false,draftAtInsert='',learnTimer=0,suppressLearn=false
 async function learnCorrection(){
  const original=draftAtInsert, edited=draft.value
  if(!original||original===edited||state!=='ready')return
@@ -102,13 +107,15 @@ async function learnCorrection(){
  }catch{}
 }
 draft.addEventListener('input',()=>{
- if(suppressLearn||state!=='ready'||!draftAtInsert)return
+ if(suppressLearn)return
+ if(state==='recording')liveLocked=true
+ if(state!=='ready'||!draftAtInsert)return
  clearTimeout(learnTimer)
  learnTimer=setTimeout(learnCorrection,800)
 })
 function showLive(text){
  if(!text)return
- if(!liveBase||typeof token==='string'){$('status').textContent='● '+text;return}
+ if(liveLocked||!liveBase||typeof token==='string'){$('status').textContent='Listening';return}
  const next=liveBase.value.slice(0,liveBase.a)+text+liveBase.value.slice(liveBase.b)
  if(draft.value!==next){
   suppressLearn=true
@@ -117,7 +124,7 @@ function showLive(text){
   const caret=liveBase.a+text.length
   try{draft.setSelectionRange(caret,caret)}catch{}
  }
- $('status').textContent='● '+text
+ $('status').textContent='Listening'
 }
 function clearLive(){
  if(!liveBase)return
@@ -142,6 +149,7 @@ async function begin(kind='draft',toggle=true){
   if(!token){localActive=true;token={epoch,value:draft.value,a:draft.selectionStart,b:draft.selectionEnd}}
  }else token=kind
  if(!token)return
+ liveLocked=false
  liveBase=typeof token==='object'?{value:token.value,a:token.a,b:token.b}:null
  abort=stopRequested=false
  show('recording','');badge(2)
@@ -193,6 +201,7 @@ if($('doubleKey'))$('doubleKey').onchange=onShortcutEdit
 let activeKey=null,blockRepeat=false,tailUntil=0
 draft.addEventListener('keydown',e=>{
  if(paused||!activeKey||e.keyCode!==activeKey.key)return
+ if(controls.mode==='double'||controls.mode==='toggle')return
  const mods=+e.altKey+2*e.ctrlKey+4*e.shiftKey+8*e.metaKey
  if((!e.repeat&&mods===activeKey.mods)||(blockRepeat&&e.repeat)){
   e.preventDefault()
@@ -213,7 +222,7 @@ function reflect(r,announce){
  const doubleLabel=$('doubleKey')&&$('doubleKey').selectedOptions[0]?$('doubleKey').selectedOptions[0].text:'Ctrl'
  if($('doubleName'))$('doubleName').textContent=doubleLabel
  filterKeys()
- if($('talkMode')&&$('talkMode').value==='double'){
+ if(controls.mode==='double'||controls.mode==='toggle'){
   $('verb').textContent='Double tap'
   $('combo').textContent=doubleLabel
   $('hint').textContent='Press once to finish.'
@@ -225,8 +234,17 @@ function reflect(r,announce){
 }
 $('save').onclick=async()=>{
  if(!['ready','held'].includes(state)){$('feedback').textContent='Finish recording first.';return}
- try{reflectControls(await call('controls:'+JSON.stringify(form())));const r=await call('save:'+JSON.stringify({mods:+$('mods').value,key:+$('key').value,phrase:$('phrase').value,double:+($('doubleKey')?$('doubleKey').value:17)}));reflect(r,true);if(!r.conflict){updateDesktop(state,'Ready');draft.focus()}}
- catch{$('feedback').textContent='Unable to save. Check the phrase and try again.'}
+ if(typeof shortcutDirty==='function'&&!shortcutDirty())return
+ const keys={mods:+$('mods').value,key:+$('key').value,phrase:$('phrase').value,double:17}
+ let saved
+ try{saved=await call('save:'+JSON.stringify(keys))}
+ catch{$('feedback').textContent='Unable to save. Check the shortcut and try again.';return}
+ if(saved.conflict){reflect(saved,true);return}
+ const mode=($('talkMode')||$('mode')).value
+ try{reflectControls(await call('controls:'+JSON.stringify(Object.assign({},savedMicPayload(),{mode}))))}
+ catch{$('feedback').textContent='The shortcut was saved. The talk mode was not.';reflect(saved);return}
+ reflect(saved,true)
+ if(!saved.conflict){updateDesktop(state,'Ready');draft.focus()}
 }
 async function test(){
  const rows=[],checks={}

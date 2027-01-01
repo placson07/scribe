@@ -33,12 +33,21 @@ function reflectControls(data){
 }
 let savedControlsForm=null,savedSpeech=null,savedShortcut=null
 function controlsChoice(){
- return JSON.stringify(form())
+ return JSON.stringify(savedMicPayload(savedMicMode))
 }
 function shortcutChoice(){
  return [($('talkMode')||$('mode')).value,$('mods').value,$('key').value,$('doubleKey')?$('doubleKey').value:'17',$('phrase')?$('phrase').value:''].join('|')
 }
-function rememberControls(){savedControlsForm=controlsChoice()}
+function savedMicPayload(mode){
+ const chosen=mode!=null?mode:(savedMicMode||'hold')
+ return {device:$('device').value,mode:chosen,position:+$('position').value,size:+$('size').value,
+  sounds:$('sounds').checked,review:false,startup:$('startup').checked}
+}
+let savedMicMode='hold'
+function rememberControls(){
+ savedMicMode=controls.mode==='double'||controls.mode==='toggle'?'double':'hold'
+ savedControlsForm=JSON.stringify(savedMicPayload(savedMicMode))
+}
 function rememberShortcut(){savedShortcut=shortcutChoice();syncSaveButtons()}
 function controlsDirty(){return savedControlsForm!==null&&controlsChoice()!==savedControlsForm}
 function shortcutDirty(){return savedShortcut!==null&&shortcutChoice()!==savedShortcut}
@@ -54,9 +63,6 @@ if($('talkMode'))$('talkMode').onchange=()=>{
  if($('mode'))$('mode').value=talking?'double':'hold'
  if($('holdKeys'))$('holdKeys').hidden=talking
  if($('doubleKeys'))$('doubleKeys').hidden=!talking
- $('verb').textContent=talking?'Double tap':'Hold'
- $('hint').textContent=talking?'Press once to finish.':'Release to finish.'
- if(talking&&$('doubleKey'))$('combo').textContent=$('doubleKey').selectedOptions[0].text
  if($('feedback')&&$('feedback').textContent==='Saved.')$('feedback').textContent=''
  syncSaveButtons()
 }
@@ -69,8 +75,7 @@ async function desktopInit(){
  })
 }
 function form(){
- return {device:$('device').value,mode:($('talkMode')?$('talkMode').value:$('mode').value),position:+$('position').value,size:+$('size').value,
-  sounds:$('sounds').checked,review:false,startup:$('startup').checked}
+ return savedMicPayload()
 }
 for(const id of ['device','position','size','sounds','startup']){
  const el=$(id)
@@ -83,8 +88,9 @@ for(const id of ['device','position','size','sounds','startup']){
 $('saveControls').onclick=async()=>{
  if(!['ready','held'].includes(state))return
  try{
-  reflectControls(await call('controls:'+JSON.stringify(form())))
+  reflectControls(await call('controls:'+JSON.stringify(savedMicPayload())))
   $('deviceInfo').textContent=$('deviceInfo').textContent?('Saved. '+$('deviceInfo').textContent):'Saved.'
+  syncSaveButtons()
   if(state==='ready')draft.focus()
  }catch{$('deviceInfo').textContent='Could not save. Check your input and startup permissions.'}
 }
@@ -135,7 +141,7 @@ function updateDesktop(next,msg){
  if($('speechModel'))$('speechModel').disabled=!idle
  syncSaveButtons()
  $('pause').textContent=paused?'Resume shortcut':'Pause shortcut'
- native('tray:'+(paused?'Shortcut paused':next==='ready'?'Ready · '+$('combo').textContent:msg.slice(0,50)))
+ native('tray:'+(paused?'Shortcut paused':next==='recording'?'Listening':next==='ready'?'Ready · '+$('combo').textContent:'Scribe'))
 }
 window.trayAction=async id=>{
  if(id==='quit'){
@@ -150,7 +156,7 @@ window.trayAction=async id=>{
  if(id==='record'){
   if(state==='recording'){finish();return}
   if(state==='ready'&&!$('panel').open&&!$('exitPanel').open){
-   await begin(document.hasFocus()?'draft':'outside', controls.mode==='toggle')
+   await begin('draft', controls.mode==='double'||controls.mode==='toggle')
   }
   return
  }
@@ -175,7 +181,7 @@ async function pollOnce(){
     if(restored.conflict)activeKey=null
    }
    if(r.event==='lost'){
-    await recover();$('status').textContent=(r.reason||'Microphone interrupted')+' · Review partial audio before retrying.'
+    await recover();$('status').textContent=(r.reason||'Microphone interrupted')+' · The take was stopped.'
     badge(8)
    }else if(r.event==='stop'&&state==='recording'){
     finish()

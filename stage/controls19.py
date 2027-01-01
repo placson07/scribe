@@ -78,8 +78,7 @@ def autostart(enable=None):
 def save(raw):
     global options
     merged = dict(raw)
-    if 'wake_enabled' not in merged:
-        merged['wake_enabled'] = options.get('wake_enabled', False)
+    merged['wake_enabled'] = False
     if 'wake_silence_sec' not in merged:
         merged['wake_silence_sec'] = options.get('wake_silence_sec', 3)
     fresh = validate(merged)

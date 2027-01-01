@@ -42,6 +42,10 @@ def _open(backend, device, threads):
     return _stack.enter_context(model.session(n_threads=threads))
 
 
+def info():
+    return dict(backend=_backend, threads=_threads, name='Whisper large v3')
+
+
 def prepare():
     global _session, _backend, _threads
     if _session is not None:

@@ -177,14 +177,16 @@ def uninstall_hook():
         _hook_thread.join(timeout=2)
 
 def _double_keys():
-    wanted=int((binding or default).get('double') or 17)
-    if wanted==17:return (17,162,163),2
-    if wanted==18:return (18,164,165),1
-    return (wanted,),0
+    wanted=17
+    return (17,162,163),2
+
+def _clear_double():
+    with _dbl_lock:
+        _dbl.update(ctrl=False,dirty=False,last_up=0.0,fire=False,stop=False)
 
 def _note_double(vk,is_down,mods,injected=False):
     """Two taps close together start a take. One later tap of the same key ends it."""
-    if injected:return
+    if injected or talk_mode!='double':return
     keys,bit=_double_keys()
     with _dbl_lock:
         if vk in keys:
@@ -225,8 +227,7 @@ def configure(value=None):
     first=value is None
     if first:value=json.loads(config.read_text('utf8')) if config.exists() else default
     mods=value['mods'];key=value['key'];phrase=value['phrase'].strip()
-    double_key=int(value.get('double') or 17)
-    if double_key not in (17,162,163,18,164,165):double_key=17
+    double_key=17
     migrate=first and mods in (3,5,6,7)
     if migrate:mods,key=default['mods'],default['key']
     if mods not in (0,1,2,4) or (mods==0 and key not in range(112,123)) or (mods==4 and key!=90 and key not in range(112,123) and not _is_special(dict(mods=mods,key=key))) or key not in [32,*range(48,58),*range(65,91),*range(112,123)] or len(phrase)>60 or not phrase.isprintable() and phrase:raise ValueError()
@@ -238,9 +239,9 @@ def configure(value=None):
     registered_now=False
     # The hook lets the first Shift+Z through and eats only the repeats. RegisterHotKey
     # is what stops that first letter reaching the focused app. Skipping it types Z.
-    if change and not u.RegisterHotKey(None,new,mods|16384,key):
+    if change and talk_mode!='double' and not u.RegisterHotKey(None,new,mods|16384,key):
         return dict(conflict=True,settings=binding or value)
-    if change:registered_now=True
+    if change and talk_mode!='double':registered_now=True
     try:
         if not first or migrate:
             config.parent.mkdir(parents=True,exist_ok=True)
@@ -308,9 +309,12 @@ def _sync_mode():
         special.disable()
         _hook_state['enabled']=False
         return
+    _clear_double()
     if _is_special(binding):
         if not special.enabled:special.configure(binding,bool(u.GetAsyncKeyState(binding['key'])&32768))
         _hook_state['enabled']=False
+        if not _registered and u.RegisterHotKey(None,ident,binding['mods']|16384,binding['key']):
+            _registered=True
         return
     _hook_state['enabled']=True
     if not _registered and u.RegisterHotKey(None,ident,binding['mods']|16384,binding['key']):

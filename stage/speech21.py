@@ -203,6 +203,11 @@ def score(a, b):
 
 
 def stt_status():
+    if speech_model() == 'taglish':
+        from taglish_engine import info as taglish_info
+        info = taglish_info()
+        active = dict(backend=info['backend'], name='Whisper large v3', id=None, threads=info['threads'], model='whisper-large-v3')
+        return dict(mode='taglish', active=active, hardware=engine.hardware_fn(), devices=[], reason='Taglish · Whisper large v3', engine_error=None, blocked=False, model='Whisper large v3', calibration=None)
     info = asr.info()
     active = None
     if info['ready']:
@@ -222,9 +227,11 @@ def stt_status():
 
 def load():
     if speech_model() == 'taglish':
-        from taglish_engine import prepare
+        from taglish_engine import prepare, info as taglish_info
         prepare()
-        return dict(device='Whisper large v3', backend='cpu', reason='Taglish. Whisper large v3 on CPU.', threads=4)
+        info = taglish_info()
+        where = 'GPU' if info['backend'] == 'vulkan' else 'CPU'
+        return dict(device='Whisper large v3', backend=info['backend'], reason='Taglish. Whisper large v3 on ' + where + '.', threads=info['threads'])
     info = asr.prepare()
     return dict(device='TinyASR English', backend='cpu', reason=asr.reason, threads=info['threads'])
 
@@ -505,19 +512,21 @@ def reconcile_interrupt():
 
 import keys21 as keys, controls19 as controls
 controls.init(profile)
-if controls.options.get('review'):
+if controls.options.get('review') or controls.options.get('wake_enabled'):
     controls.options['review'] = False
+    controls.options['wake_enabled'] = False
     _controls_path = profile / 'controls.json'
     if _controls_path.exists():
         _controls_data = json.loads(_controls_path.read_text('utf8'))
         _controls_data['review'] = False
+        _controls_data['wake_enabled'] = False
         _controls_tmp = _controls_path.with_suffix('.tmp')
         _controls_tmp.write_text(json.dumps(_controls_data), 'utf8')
         os.replace(_controls_tmp, _controls_path)
 lastFrame = 0
 peak = 0
 keys.config = profile / 'preferences.json'
-controls.autostart = lambda enable=None: False
+keys.talk_mode = 'double' if controls.options.get('mode') in ('double', 'toggle') else 'hold'
 
 
 def _wake_phrase():
@@ -566,12 +575,7 @@ wake_mgr = WakeCaptureManager(
     silence_sec=controls.options.get('wake_silence_sec', 3),
     debug_log_fn=_wake_debug_log,
 )
-if (
-    controls.options.get('wake_enabled')
-    and not os.environ.get('NOVA_TEST')
-    and not os.environ.get('NOVA_REPLAY')
-):
-    wake_mgr.enable(controls.options.get('wake_silence_sec', 3))
+wake_mgr.disable()
 
 
 def _finalize_capture_pcm(pcm_bytes, source='wake_word', wake_phrase=''):
@@ -794,7 +798,8 @@ def command(cmd):
             if not (2 <= sil <= 10):
                 raise ValueError('silence_sec must be 2..10')
             updated = dict(controls.options)
-            updated['wake_enabled'] = enabled
+            updated['wake_enabled'] = False
+            enabled = False
             updated['wake_silence_sec'] = sil
             updated['startup'] = controls.autostart()
             controls.save(updated)
@@ -848,6 +853,7 @@ def command(cmd):
         if cmd.startswith('controls:'):
             _close_held()
             controls.save(json.loads(cmd[9:]))
+            keys.talk_mode = 'double' if controls.options.get('mode') in ('double', 'toggle') else 'hold'
         return controls.get(cmd == 'refresh-devices')
     if cmd == 'clear-pause':
         keys.paused = False
@@ -942,14 +948,14 @@ def command(cmd):
     if cmd.startswith('speech-model:'):
         if stream:
             raise Conflict()
-        chosen = set_speech_model(cmd.split(':', 1)[1])
-        if chosen['model'] == 'taglish':
+        chosen_name = cmd.split(':', 1)[1]
+        if chosen_name == 'taglish':
             from taglish_engine import prepare
             prepare()
         else:
             from taglish_engine import close
             close()
-        return chosen
+        return set_speech_model(chosen_name)
     if cmd == 'settings':
         return keys.configure()
     if cmd.startswith('save:'):
@@ -1239,7 +1245,7 @@ def command(cmd):
         clear_audio()
         _reset_feed()
         with ring_lock:
-            preroll = bytes(ring)
+            preroll = bytes(ring)[-16000:]
             ring.clear()
         if preroll:
             audio_q.put(preroll)
@@ -1336,7 +1342,7 @@ def command(cmd):
 
 
 if __name__ == '__main__':
-    threading.Thread(target=_prime_mic, daemon=True).start()
+    # The microphone opens when a take starts. Do not prime it at startup.
     for s in (sys.stdin, sys.stdout):
         if hasattr(s, 'reconfigure'):
             try:

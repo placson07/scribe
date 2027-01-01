@@ -8,9 +8,7 @@ Version **1.0.0**. A local Windows dictation app. English uses TinyASR. Taglish 
 ## Quick start
 
 1. Build the desktop app (see below) and start `stage\app\target\debug\nova-lab.exe`.
-2. Choose **Hold** or **Double tap** in Shortcut, then click **Save**.
-   - Hold talks while **Shift+Z** is down and finishes on release.
-   - Double tap **Ctrl** starts a take. Press **Ctrl** once to finish.
+2. Hold is already on: talk while **Shift+Z** is down, and release to finish. To use double tap instead, choose **Double tap** and click **Save**. Double tap **Ctrl** starts a take. Press **Ctrl** once to finish. Save stays off until a setting changes.
 3. Live words stay in the Scribe box. The finished sentence is what other apps receive.
 
 ## Features
