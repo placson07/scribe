@@ -216,7 +216,7 @@ async function boot(){
  try{
   await desktopInit();await refreshEngine();await refreshCleanup();const shortcut=await call('settings');reflect(shortcut);if(shortcut.hook_error)throw Error('shortcut protection');await refresh();await recover()
   if(state==='ready'){
-   show('loading','Verifying Whisper Turbo…')
+   show('loading','Verifying TinyASR English…')
    const loaded=await call('load');await refreshEngine();ready(loaded.operation_error?'Speech engine unavailable · Review engine settings':'Ready · Microphone off');if(!await native('startup'))draft.focus()
   }
   poll();maintenancePoll()

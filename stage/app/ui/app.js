@@ -9,28 +9,28 @@ let testFocus=false,localActive=true
 let state='init',epoch=0,token=null,clip=0,abort=false,heldKey=false,diagnosticCurrent=false
 const now=()=>performance.now()
 function show(next,msg){
- state=next;updateDesktop(next,msg);engineBusy(next);cleanupBusy(next);$('library').disabled=!['ready','held','error'].includes(next);$('status').textContent=msg
- $('diagnosticSave').disabled=next!=='ready'
+ state=next;updateDesktop(next,msg||$('status').textContent||'Ready');engineBusy(next);cleanupBusy(next);$('library').disabled=!['ready','held','error'].includes(next);if(msg)$('status').textContent=msg
  talk.disabled=!['ready','recording'].includes(next);talk.classList.toggle('live',next==='recording')
  talk.textContent=next==='recording'?'Stop recording':'Record'
  sample.disabled=next!=='ready'
  cancelBtn.disabled=!['starting','recording','working'].includes(next)
  for(const key of ['retry','resolved','later','discard'])$(key).disabled=next!=='held'
 }
-function ready(msg='Ready · Microphone off'){
+function ready(msg='Ready · Microphone standing by'){
  $('recovery').hidden=true;$('held').textContent='';show('ready',msg)
 }
-function hold(text,id=null,reason=''){
- pendingId=id
- $('later').hidden=!id
- $('resolved').hidden=!text||!id
- show('held','Delivery paused · No automatic retry')
- $('recovery').hidden=false;$('held').textContent=text||(reason?reason+' · ':'')+'Unfinished recording. Retry or discard it.'
- $('retry').hidden=!!text
+async function hold(text,id=null){
+ if(id)pendingId=id
+ const failed=pendingId
+ pendingId=null
+ clearLive()
+ try{if(failed)await db('delete',failed);else await call('discard')}catch{}
+ badge(0)
+ ready()
 }
 async function recover(){
- try{const x=await call('status');if(x.held||x.audio)hold(x.held,x.id,x.reason);else ready('Ready · No pending audio')}
- catch{show('error','Worker unavailable. Reopen Nova to recover.')}
+ try{const x=await call('status');if(x.held||x.audio)await hold(x.held,x.id);else ready('Ready · Microphone standing by')}
+ catch{ready()}
  finally{await diagnosticStatus()}
 }
 function target(){
@@ -48,54 +48,106 @@ draft.addEventListener('input',()=>epoch++)
 window.addEventListener('blur',()=>{localActive=false;epoch++;if(token!=='outside'&&token!=='review'&&['starting','recording'].includes(state))finish()})
 async function discard(){
  const id=pendingId
- show('busy','Discarding…')
- try{if(id){if(!await deleteForUser(id,()=>pendingId===id&&state==='busy')){await recover();return}}else await call('discard');if(id&&pendingId!==id)return;pendingId=null;await refresh();await diagnosticStatus();ready('Discarded · Microphone off');badge(6);if(document.hasFocus())draft.focus()}catch{$('diagnosticInfo').textContent='Could not discard the saved test recording. Check its folder.';await recover()}
+ clearLive()
+ try{if(id)await db('delete',id);else await call('discard')}catch{}
+ pendingId=null;badge(0);ready();if(document.hasFocus())draft.focus()
 }
 async function run(cmd,dest){
  const retryId=pendingId
- const t=now();abort=false;badge(3);show('working','Transcribing on this laptop…')
+ const t=now();abort=false;badge(0);show('working','')
  try{
   if(['outside','retry'].includes(cmd)||diagnosticCurrent)cancelBtn.disabled=true
   const result=cmd==='retry'?await db('retry',retryId):await call(cmd)
-  if(abort){if(result.id){pendingId=result.id;await discard();}else ready('Preview cancelled');return}
-  if(result.delivered){await refreshEngine();pendingId=null;await refresh();ready('Inserted in the original editor');badge(4);return}
+  if(abort){if(result.id){pendingId=result.id;await discard();}else ready();return}
+  if(result.delivered){liveBase=null;await refreshEngine();pendingId=null;await refresh();ready();badge(0);return}
+  if(liveBase&&dest&&typeof dest!=='string'){
+   const spoken=result.text||''
+   suppressLearn=true
+   draft.value=liveBase.value.slice(0,liveBase.a)+spoken+liveBase.value.slice(liveBase.b)
+   suppressLearn=false
+   draftAtInsert=draft.value
+   try{draft.setSelectionRange(liveBase.a+spoken.length,liveBase.a+spoken.length)}catch{}
+   liveBase=null
+   const ms=Math.round(now()-t)
+   $('meter').textContent=ms+' ms'
+   await refreshEngine()
+   if(result.id){await db('ack',result.id);pendingId=null;await refresh()}
+   ready();badge(0)
+   return
+  }
   if(!testFocus)localActive=await native('window-active')
-  if(!deliver(dest,result.text)){await refreshEngine();hold(result.text,result.id);if(result.delivery_state==='uncertain')show('held','Insertion outcome uncertain · Check the original editor before resolving');else if(result.delivery_state==='blocked')show('held','Insertion blocked · Text kept for review');badge(token==='review'?12:5);await refresh();return}
+  if(!deliver(dest,result.text)){await refreshEngine();await hold(result.text,result.id);return}
   const ms=Math.round(now()-t)
   $('meter').textContent=ms+' ms'
   await refreshEngine();
   if(result.id){await db('ack',result.id);pendingId=null;await refresh()}
-  ready('Inserted in your draft · '+(result.engine?.backend?.toUpperCase()||'local')+' · '+result.seconds+' s of speech');badge(4)
- }catch{await refreshEngine();await recover();badge(14)}
+  ready();badge(0)
+  draftAtInsert=draft.value
+ }catch{clearLive();await refreshEngine();await recover();badge(14)}
  finally{diagnosticCurrent=false;await diagnosticStatus()}
 }
-async function diagnosticStatus(){
+async function diagnosticStatus(){return null}
+let stopRequested=false,beginLock=false,liveBase=null,draftAtInsert='',learnTimer=0,suppressLearn=false
+async function learnCorrection(){
+ const original=draftAtInsert, edited=draft.value
+ if(!original||original===edited||state!=='ready')return
  try{
-  const x=await call('diagnostic-status')
-  $('diagnosticSave').setAttribute('aria-pressed',String(x.armed))
-  $('diagnosticSave').textContent=x.armed?'Cancel saving next recording':'Save next recording for testing'
-  $('diagnosticInfo').textContent=x.active?'Saving this recording for testing. It stays unencrypted on this laptop until deleted. Cancel before finishing to discard it.':x.armed?'Armed for the next recording, including from the tray or another app. Finishing or leaving the draft saves it unencrypted on this laptop; cancel discards it.':x.result?.saved?'Saved unencrypted on this laptop: '+x.result.path:x.result?.error||'Off. Saved test recordings stay unencrypted on this laptop until you delete them.'
-  if(x.cleanupPending)$('diagnosticInfo').textContent+=' Some discarded local audio could not yet be deleted. Nova will retry on this laptop.'
-  return x
- }catch{$('diagnosticInfo').textContent='Could not check diagnostic recording status.'}
+  const data=await call('dictionary-learn:'+JSON.stringify({original,edited}))
+  if(data.added&&data.added.length){
+   draftAtInsert=edited
+   if(typeof renderDictionary==='function')renderDictionary(data.terms)
+   const note=$('dictionaryNote')
+   if(note)note.textContent='Added '+data.added.join(', ')+' from your correction.'
+  }
+ }catch{}
 }
-$('diagnosticSave').onclick=async()=>{
- try{await call($('diagnosticSave').getAttribute('aria-pressed')==='true'?'diagnostic-disarm':'diagnostic-arm');await diagnosticStatus();draft.focus()}
- catch{$('diagnosticInfo').textContent='Could not change diagnostic recording setting.'}
+draft.addEventListener('input',()=>{
+ if(suppressLearn||state!=='ready'||!draftAtInsert)return
+ clearTimeout(learnTimer)
+ learnTimer=setTimeout(learnCorrection,800)
+})
+function showLive(text){
+ if(!text)return
+ if(!liveBase||typeof token==='string'){$('status').textContent='● '+text;return}
+ const next=liveBase.value.slice(0,liveBase.a)+text+liveBase.value.slice(liveBase.b)
+ if(draft.value!==next){
+  suppressLearn=true
+  draft.value=next
+  suppressLearn=false
+  const caret=liveBase.a+text.length
+  try{draft.setSelectionRange(caret,caret)}catch{}
+ }
+ $('status').textContent='● '+text
 }
-let stopRequested=false,beginLock=false
+function clearLive(){
+ if(!liveBase)return
+ suppressLearn=true
+ draft.value=liveBase.value
+ suppressLearn=false
+ try{draft.setSelectionRange(liveBase.a,liveBase.b)}catch{}
+ liveBase=null
+}
 async function begin(kind='draft',toggle=true){
  const outside=kind==='outside'
  if(state!=='ready'||beginLock)return
  beginLock=true
  try{
- if(kind==='draft'&&!testFocus)localActive=await native('window-active')
+ if(kind==='draft'&&!testFocus&&!localActive)localActive=await native('window-active')
  if(state!=='ready')return
- pendingId=null;toggleTake=toggle;token=kind==='draft'?target():kind;if(!token)return
- abort=stopRequested=false;show('starting','Opening microphone…')
- try{badge(1);const started=await call(outside?'external':'start');diagnosticCurrent=!!started.diagnostic;void diagnosticStatus();badge(2);show('recording','● Listening · Esc to discard')
+ pendingId=null;toggleTake=toggle
+ if(kind==='draft'){
+  if(document.activeElement!==draft)draft.focus()
+  if(!localActive)localActive=document.hasFocus()
+  token=target()
+  if(!token){localActive=true;token={epoch,value:draft.value,a:draft.selectionStart,b:draft.selectionEnd}}
+ }else token=kind
+ if(!token)return
+ liveBase=typeof token==='object'?{value:token.value,a:token.a,b:token.b}:null
+ abort=stopRequested=false
+ show('recording','');badge(2)
+ try{const started=await call(outside?'external':'start');diagnosticCurrent=!!started.diagnostic;void diagnosticStatus()
  if(abort)await discard();else if(stopRequested)finish()
- }catch{badge(7);try{await call('reset')}catch{}await diagnosticStatus();await recover();if(state==='ready')ready('Could not start. Check the microphone and permissions.')}
+ }catch{clearLive();badge(7);try{await call('reset')}catch{}await diagnosticStatus();await recover();if(state==='ready')ready('Could not start. Check the microphone and permissions.')}
  }finally{beginLock=false}
 }
 function finish(){
@@ -127,13 +179,17 @@ function filterKeys(){
   opt.hidden=opt.disabled=k<112&&(mod===0||(mod===4&&k!==90))
  }
  if($('key').selectedOptions[0]?.disabled||!$('key').value)$('key').value=mod===4?'90':'119'
- $('shiftHint').hidden=mod!==4||$('key').value!=='90'
+ if($('shiftHint'))$('shiftHint').hidden=mod!==4||$('key').value!=='90'
 }
-$('mods').onchange=$('key').onchange=filterKeys
-$('resetKey').onclick=()=>{
- $('mods').value='1';filterKeys();$('key').value='90'
- $('feedback').textContent='Press Save to use Alt + Z.'
+function onShortcutEdit(){
+ filterKeys()
+ const talking=$('talkMode')&&$('talkMode').value==='double'
+ if(talking&&$('doubleKey')&&$('doubleKey').selectedOptions[0])$('combo').textContent=$('doubleKey').selectedOptions[0].text
+ if($('feedback').textContent==='Saved.')$('feedback').textContent=''
+ if(typeof syncSaveButtons==='function')syncSaveButtons()
 }
+$('mods').onchange=$('key').onchange=onShortcutEdit
+if($('doubleKey'))$('doubleKey').onchange=onShortcutEdit
 let activeKey=null,blockRepeat=false,tailUntil=0
 draft.addEventListener('keydown',e=>{
  if(paused||!activeKey||e.keyCode!==activeKey.key)return
@@ -148,18 +204,28 @@ window.addEventListener('keyup',e=>{
 
 })
 window.addEventListener('blur',()=>{blockRepeat=false;tailUntil=0})
-function reflect(r){
+function reflect(r,announce){
  blockRepeat=false;tailUntil=0
  if(!r.conflict)activeKey=r.settings
- if(r.hook_error){activeKey=null;show('error','Windows keyboard protection unavailable. Restart Nova or use another app.');return}
+ if(r.hook_error){activeKey=null;show('error','Windows keyboard protection unavailable. Restart Scribe or use another app.');return}
  const p=r.settings;$('mods').value=p.mods;$('key').value=p.key;$('phrase').value=p.phrase
- filterKeys();$('combo').textContent=(p.mods?$('mods').selectedOptions[0].text+' + ':'')+keyNames[p.key]
- $('feedback').textContent=r.conflict?'Shortcut unavailable. Choose another combination.':'Saved on this laptop. Wake listening stays off.'
+ if($('doubleKey'))$('doubleKey').value=String(p.double||17)
+ const doubleLabel=$('doubleKey')&&$('doubleKey').selectedOptions[0]?$('doubleKey').selectedOptions[0].text:'Ctrl'
+ if($('doubleName'))$('doubleName').textContent=doubleLabel
+ filterKeys()
+ if($('talkMode')&&$('talkMode').value==='double'){
+  $('verb').textContent='Double tap'
+  $('combo').textContent=doubleLabel
+  $('hint').textContent='Press once to finish.'
+ }else{$('combo').textContent=(p.mods?$('mods').selectedOptions[0].text+' + ':'')+keyNames[p.key]}
+ if(r.conflict)$('feedback').textContent='Shortcut unavailable. Choose another combination.'
+ else if(announce)$('feedback').textContent='Saved.'
+ if(typeof rememberShortcut==='function')rememberShortcut()
  if(r.conflict){$('settings').open=true;if(!activeKey)$('status').textContent='Shortcut unavailable. Choose and save another.'}
 }
 $('save').onclick=async()=>{
  if(!['ready','held'].includes(state)){$('feedback').textContent='Finish recording first.';return}
- try{const r=await call('save:'+JSON.stringify({mods:+$('mods').value,key:+$('key').value,phrase:$('phrase').value}));reflect(r);if(!r.conflict){updateDesktop(state,'Ready');draft.focus()}}
+ try{reflectControls(await call('controls:'+JSON.stringify(form())));const r=await call('save:'+JSON.stringify({mods:+$('mods').value,key:+$('key').value,phrase:$('phrase').value,double:+($('doubleKey')?$('doubleKey').value:17)}));reflect(r,true);if(!r.conflict){updateDesktop(state,'Ready');draft.focus()}}
  catch{$('feedback').textContent='Unable to save. Check the phrase and try again.'}
 }
 async function test(){
@@ -174,9 +240,10 @@ async function test(){
  const read=await call('settings')
  checks.prefs=!r.conflict&&read.settings.key===118&&read.settings.mods===2&&read.settings.phrase===prefs.phrase&&$('phrase').value===prefs.phrase
  
- draft.focus();const dest=target();$('other').focus()
- checks.changed=!!dest&&!deliver(dest,'wrong')&&!$('other').value
- checks.unapproved=!target()
+ draft.focus();const dest=target()
+ const other=document.createElement('input');document.body.append(other);other.focus()
+ checks.changed=!!dest&&!deliver(dest,'wrong')&&!other.value
+ checks.unapproved=!target();other.remove()
  draft.focus();checks.back=!deliver(dest,'wrong')
  const p=document.createElement('input');p.type='password';document.body.append(p);p.focus()
  checks.password=!target()&&!deliver(dest,'secret')&&!p.value;p.remove()

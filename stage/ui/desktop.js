@@ -170,7 +170,7 @@ async function desktopChecks(){
   verify('closeToTray',!(await native('inspect')).windowVisible&&(await native('inspect')).tray)
   await native('show');await wait(100);draft.focus()
   await refreshEngine()
-  verify('engineModelPinned',engineInfo.model==='Whisper Turbo Q8_0'&&engineInfo.mode==='auto')
+  verify('engineModelPinned',engineInfo.model==='TinyASR English'&&engineInfo.mode==='cpu')
   verify('engineHardware',engineInfo.hardware.cpu>0&&engineInfo.hardware.ram_mib>0)
   verify('cleanupDefaults',cleanupInfo?.mode==='balanced'&&cleanupInfo?.style==='natural'&&cleanupInfo?.effective_profile==='balanced_natural')
   $('cleanupMode').value='fast';$('cleanupStyle').value='polished';await saveCleanup()

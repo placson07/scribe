@@ -1,7 +1,7 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><title>Nova • Local dictation</title>
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Scribe</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; connect-src ipc: http://ipc.localhost">
 <style>
-*{box-sizing:border-box}body{background:#f2f5f4;color:#122f37;font:15px 'Segoe UI',sans-serif;margin:0}main{max-width:780px;margin:auto;padding:26px 34px}header,footer,section{display:flex;align-items:center;justify-content:space-between;gap:10px}header{font-weight:650;font-size:22px}small,label{font-size:13px;color:#536a6e}header small{background:#d9eee6;color:#116858;border-radius:22px;padding:6px 12px}h1{font-size:29px;letter-spacing:-1px;margin:24px 0 6px}p{margin:6px 0 14px;color:#466269}textarea,input{font:17px/1.55 'Segoe UI';background:white;border:1px solid #c9d6d4;border-radius:12px;width:100%;padding:15px;color:#163740;resize:vertical}textarea{height:148px}textarea:focus,button:focus-visible{outline:2px solid #0e867a}button{border:none;border-radius:9px;padding:11px 15px;font:600 14px 'Segoe UI';background:#e0e9e7;color:#14434a;cursor:pointer}button:disabled{opacity:.48;cursor:default}#talk{color:white;background:#096d63}#talk.live{background:#b1382b}section{justify-content:flex-start;margin:15px 0}footer{border-top:1px solid #cfdcda;padding-top:16px;margin-top:16px}#status{font-weight:600;color:#096d63}#recovery{background:#fff0d6;padding:12px;border-radius:12px}#held{user-select:text;white-space:pre-wrap}#other{width:155px;font-size:13px;padding:7px}#meter{font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}body{background:#f2f5f4;color:#122f37;font:15px 'Segoe UI',sans-serif;margin:0}main{max-width:780px;margin:auto;padding:26px 34px}header,footer,section{display:flex;align-items:center;justify-content:space-between;gap:10px}header{font-weight:650;font-size:22px}small,label{font-size:13px;color:#536a6e}header small{background:#d9eee6;color:#116858;border-radius:22px;padding:6px 12px}h1{font-size:29px;letter-spacing:-1px;margin:24px 0 6px}p{margin:6px 0 14px;color:#466269}textarea,input{font:17px/1.55 'Segoe UI';background:white;border:1px solid #c9d6d4;border-radius:12px;width:100%;padding:15px;color:#163740;resize:vertical}textarea{height:148px}textarea:focus,button:focus-visible{outline:2px solid #0e867a}button{border:none;border-radius:9px;padding:11px 15px;font:600 14px 'Segoe UI';background:#e0e9e7;color:#14434a;cursor:pointer}button:disabled{opacity:.48;cursor:default}#talk{color:white;background:#096d63}#talk.live{background:#b1382b}section{justify-content:flex-start;margin:15px 0}footer{border-top:1px solid #cfdcda;padding-top:16px;margin-top:16px}#status{font-weight:600;color:#096d63}#recovery{background:#fff0d6;padding:12px;border-radius:12px}#held{user-select:text;white-space:pre-wrap}#meter{font-variant-numeric:tabular-nums}
 details{margin:12px 0;background:white;border:1px solid #dae3df;border-radius:10px;padding:10px 14px}summary{cursor:pointer;font-weight:600}select,#phrase{font:14px 'Segoe UI';padding:6px;width:auto;border:1px solid #c9d6d4;border-radius:6px}#phrase{max-width:195px}#prefs{margin:10px 0;display:flex;gap:7px;align-items:center;flex-wrap:wrap}#feedback{color:#096d63}
 dialog{width:min(92vw,820px);max-height:92vh;border:none;border-radius:18px;padding:22px;color:#173b40;background:#f6f9f8}dialog::backdrop{background:#09262f80}dialog header{font-size:20px}dialog button{padding:9px 12px}dialog section{flex-wrap:wrap;margin:10px 0}dialog select,#search{border:1px solid #c6dad7;background:white;font:14px 'Segoe UI';border-radius:8px;padding:8px}
 #entries{max-height:285px;overflow:auto;display:flex;flex-direction:column;gap:6px;font-size:14px}
@@ -12,7 +12,13 @@ dialog{width:min(92vw,820px);max-height:92vh;border:none;border-radius:18px;padd
 #search{margin-bottom:8px}#editor{font-size:15px;padding:10px}#empty{padding:12px}#dbNote{color:#07695d}#deleteRecord,#discard{color:#973928}#confirmRow{padding:10px;background:#ffedcd;border-radius:10px}
 #saveEdit,#confirmNow,#resolved{color:white;background:#096d63}#library{padding:8px 12px}#held{max-height:150px;overflow:auto}#recovery button{padding:8px}
 @media(max-width:590px){#panes{display:block}#entries{max-height:140px}section,header,footer{flex-wrap:wrap}main{padding:18px}}
-#system{display:flex;align-items:center;gap:8px}#hide,#pause,#quit{background:transparent;color:#245558;padding:8px 10px}button:hover:enabled{filter:brightness(.94)}#hide:hover,#pause:hover,#quit:hover{background:#e1ecea}
+#system{display:flex;align-items:center;gap:8px}#hide,#pause,#quit,#checkUpdate{background:transparent;color:#245558;padding:8px 10px}#appVersion{background:#d9eee6;color:#116858;border-radius:22px;padding:6px 12px;font-size:13px;font-weight:650}
+#moduleNav{display:flex;gap:6px;margin:4px 0 10px;flex-wrap:wrap}
+#moduleNav button{padding:7px 12px;font-size:13px}
+#moduleNav button.active{background:#096d63;color:white}
+.modulePlaceholder{background:white;border:1px solid #dae3df;border-radius:12px;padding:18px 16px;margin:0 0 14px}
+.modulePlaceholder h2{margin:0 0 8px;font-size:22px}
+.soon{display:inline-block;margin:0;background:#fff0d6;color:#973928;border-radius:12px;padding:4px 10px;font-size:12px;font-weight:650}button:hover:enabled{filter:brightness(.94)}#hide:hover,#pause:hover,#quit:hover{background:#e1ecea}
 #deviceName{max-width:265px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #micline{display:flex;align-items:center;gap:12px;margin-bottom:10px;flex-wrap:wrap}
 #modeLabel{background:#dbeae7;color:#12564b;padding:4px 10px;border-radius:20px}
@@ -23,11 +29,11 @@ dialog{width:min(92vw,820px);max-height:92vh;border:none;border-radius:18px;padd
 #routing .check{display:flex;align-items:center;font-weight:400}
 .check input{width:auto;accent-color:#096d63}
 #help{display:block;min-height:36px;color:#45636a;margin:12px 0 0}
-#saveControls{background:#096d63;color:white}#deviceInfo{display:block;margin:7px 0}
+#saveControls,#save{background:#096d63;color:white}#deviceInfo{display:block;margin:7px 0}
 #controls section{flex-wrap:wrap;margin:8px 0}
 #exitPanel{max-width:410px}
 #exitPanel h2{margin:0 0 10px}
-#status{min-height:21px}
+#status{min-height:21px}#recovery{display:none !important}
 #leave{background:#8c4233;color:white}
 
 #desktopFooter{border-top:1px solid #d5dfdc;display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:8px}
@@ -68,17 +74,20 @@ main{padding-top:20px}h1{font-size:27px;margin-top:18px}#draft{height:126px}#con
 #captureDetail{margin-top:10px;padding:10px;border:1px solid #c9d6d4;border-radius:9px;background:white;display:grid;gap:8px}
 #captureEditTitle,#captureEditBody{font-size:14px;padding:8px}#captureEditBody{height:84px}
 </style>
-<main><header>◈ &nbsp;Nova <div id="system"><small>Local · 1.9.1</small><button id="hide" title="Keep Nova running in the Windows notification area">Hide to tray</button></div></header>
-<h1>Dictation</h1><p><span id="verb">Hold</span> <b id="combo">your shortcut</b> in the draft. <span id="hint">Release to finish.</span> Esc cancels.</p>
-<div id="micline"><small id="modeLabel">Push to talk</small><small id="deviceName">Windows default</small><small id="engineName">Preparing engine</small><small id="cleanupTag">Balanced · Natural</small></div>
+<main><header>Scribe <div id="system"><span id="appVersion">v1.0.0</span><button id="checkUpdate" type="button">Update</button><button id="hide" title="Keep Scribe running in the Windows notification area">Hide to tray</button></div></header>
+<nav id="moduleNav" aria-label="Modules"><button type="button" class="active" data-view="dictate">Dictate</button><button type="button" data-view="ideas">Ideas</button><button type="button" data-view="insights">Insights</button></nav>
+<div id="view-dictate">
+<p><span id="verb">Hold</span> <b id="combo">Shift + Z</b>. <span id="hint">Release to finish.</span> Esc cancels.</p>
+<div id="micline"><small id="modeLabel" hidden>Push to talk</small><small id="deviceName" hidden>Windows default</small><small id="engineName" hidden>Preparing engine</small><small id="cleanupTag" hidden>Balanced · Natural</small></div>
 <div id="cleanupAlert" hidden role="alert"></div>
 <textarea id="draft"  aria-label="Local draft" placeholder="Your words will appear here. Nothing is sent." spellcheck="false" autofocus></textarea>
-<section><button id="talk" disabled>Record</button><button id="sample" disabled>Try saved clip</button><button id="cancel" disabled>Cancel</button><span id="meter"></span></section>
-<section><button id="diagnosticSave" disabled aria-pressed="false">Save next recording for testing</button></section>
-<small id="diagnosticInfo" role="status">Off. The next saved test recording stays unencrypted on this laptop until you delete it.</small>
+<section><button id="talk" disabled>Record</button><button id="sample" hidden disabled>Try saved clip</button><button id="cancel" disabled>Cancel</button><span id="meter"></span></section>
 <div id="status" role="status">Checking the local worker…</div>
+</div>
+<section id="view-ideas" class="modulePlaceholder" hidden><h2>Ideas</h2><p>Dictate a task, note, or idea, then keep track of it here.</p><p class="soon">Coming later</p></section>
+<section id="view-insights" class="modulePlaceholder" hidden><h2>Insights</h2><p>Streak, words, time, words per minute, and the apps you dictate into.</p><p class="soon">Coming later</p></section>
 <div id="recovery" hidden><p id="held"></p><button id="retry">Retry audio</button> <button id="resolved">Mark complete</button> <button id="later">Keep for later</button> <button id="discard">Discard pending item</button></div>
-<section><button id="library">History &amp; recovery</button><small id="privacy"></small></section><details id="capturePanel"><summary>Ideas &amp; Notes (&ldquo;Hey Nova&rdquo;) · <span id="captureCount">0 open</span></summary>
+<section hidden><button id="library">History</button><small id="privacy"></small></section><details id="capturePanel" hidden><summary>Ideas &amp; Notes (&ldquo;Hey Nova&rdquo;) · <span id="captureCount">0 open</span></summary>
 <div class="wakeRow"><label class="check"><input type="checkbox" id="wakeEnabled"> Hands-free &ldquo;Hey Nova&rdquo; note taking (stops after silence)</label><span id="wakeState" data-state="off">Off</span></div>
 <div class="wakeRow"><label>Auto-stop silence <select id="wakeSilence"><option value="2">2 s</option><option value="3" selected>3 s (default)</option><option value="4">4 s</option><option value="5">5 s</option><option value="6">6 s</option></select></label><button id="wakeCancel" hidden>Cancel note</button></div>
 <small id="wakeInfo" role="status">Off by default. Microphone stays closed until enabled. Auto-stops after 3s of silence.</small>
@@ -86,46 +95,58 @@ main{padding-top:20px}h1{font-size:27px;margin-top:18px}#draft{height:126px}#con
 <div id="captureFilters"><button class="active" data-intent="all">All</button><button data-intent="inbox">Inbox</button><button data-intent="idea">Ideas</button><button data-intent="task">Tasks</button><button data-intent="reminder">Reminders</button><button data-intent="note">Notes</button><button data-intent="done">Done</button></div>
 <div id="captureRows"></div>
 <div id="captureDetail" hidden><input id="captureEditTitle" aria-label="Capture title"><select id="captureEditIntent" aria-label="Capture intent"><option value="inbox">Inbox</option><option value="idea">Idea</option><option value="task">Task</option><option value="reminder">Reminder</option><option value="note">Note</option></select><textarea id="captureEditBody" aria-label="Capture text" spellcheck="false"></textarea><small id="captureOriginal"></small><div class="captureActions"><button id="captureSaveEdit">Save changes</button><button id="captureCloseDetail">Close</button></div></div>
-</details><details id="dashboardPanel"><summary>Dashboard, resources &amp; models</summary>
+</details><details id="dashboardPanel" hidden><summary>Dashboard, resources &amp; models</summary>
 <div class="metrics"><div class="stat"><strong id="sessionCount">—</strong><small id="sessionCountHelp"></small></div><div class="stat"><strong id="sessionWords">—</strong><small id="sessionWordsHelp"></small></div><div class="stat"><strong id="sessionAudio">—</strong><small id="sessionAudioHelp"></small></div><div class="stat"><strong id="savedTime">—</strong><small id="savedTimeHelp"></small></div></div>
 <small id="retainedLine"></small><div id="trend" aria-label="Retained dictations over seven days"></div><p id="queueLine" role="status"></p>
 <section><button id="refreshDashboard">Refresh dashboard</button><label><input id="autoDashboard" data-tip="Refresh aggregate figures every two seconds while this panel is open and Nova is idle." type="checkbox" style="width:auto"> Refresh while open</label></section>
 <h3>Resource scheduling</h3><label for="idlePolicy">Idle engine <select id="idlePolicy" data-tip="Automatic releases memory after idle on battery or AC. Keep warm still releases under low RAM. Release soon frees memory after 30 seconds."><option value="auto">Automatic</option><option value="warm">Keep warm</option><option value="release">Release soon</option></select></label>
 <small id="dashboardHelp">Maintenance runs when Nova is idle on AC power. Recording takes priority.</small><br><small id="jobLine" role="status"></small><small id="jobProgress"></small><button id="cancelJob" disabled>Cancel maintenance</button>
-<h3>Local model review</h3><small>Downloads and activation require separate approval. Only Turbo is enabled. Verified candidates can be approved for a future activation review. Previous executable and pinned weights remain available for rollback.</small><div id="modelRows"></div><small id="dashboardFeedback" role="status"></small></details><details id="hardwarePanel"><summary>Speech engine &amp; hardware</summary>
+<h3>Local model review</h3><small>Downloads and activation require separate approval. Only Turbo is enabled. Verified candidates can be approved for a future activation review. Previous executable and pinned weights remain available for rollback.</small><div id="modelRows"></div><small id="dashboardFeedback" role="status"></small></details><details id="hardwarePanel" hidden><summary>Speech engine &amp; hardware</summary>
 <div class="hardware"><p id="hardwareLine"></p><p id="powerLine"></p><p id="threadLine"></p><p id="gpuLine"></p></div>
 <p id="engineReason" role="status"></p>
-<section><label>Preference <select id="engineMode" data-tip="Automatic uses available hardware and resource checks. GPU and CPU overrides are strict. Battery saver limits CPU threads. The active weights stay Whisper Turbo."><option value="auto">Automatic</option><option value="gpu">Dedicated GPU</option><option value="cpu">CPU only</option><option value="battery">Battery saver (CPU)</option></select></label><button id="saveEngine" data-tip="Verify the selected backend before saving this device's preference.">Apply</button><button id="recheckEngine" data-tip="Refresh hardware availability and retry a previously unavailable GPU.">Recheck</button></section>
-<small>Whisper Turbo remains the active multilingual model. Automatic CPU fallback uses the same weights. No cloud service.</small>
+<section><label>Preference <select id="engineMode" data-tip="TinyASR English runs on CPU. Battery saver limits threads. A GPU choice stays on CPU."><option value="auto">Automatic</option><option value="gpu">Dedicated GPU</option><option value="cpu">CPU only</option><option value="battery">Battery saver (CPU)</option></select></label><button id="saveEngine" data-tip="Load TinyASR English and save the thread preference.">Apply</button><button id="recheckEngine" data-tip="Reload the TinyASR English model.">Recheck</button></section>
+<small>Dictation uses TinyASR English (en-ru-uk) on CPU. Audio stays on this PC.</small>
 <section><button id="calibrateEngine" data-tip="Queue two passes over the saved local voice set. Runs while idle on AC power, pauses for dictation and resumes from a saved checkpoint. Only aggregate results are saved.">Queue local calibration</button></section>
-<small id="engineHelp">Automatic uses live memory and power checks with your approved Turbo model.</small><br><small id="maintenanceLine" role="status"></small><small id="calibrationSummary"></small>
+<small id="engineHelp">English only. TinyASR stays on CPU. Battery saver uses fewer threads.</small><br><small id="maintenanceLine" role="status"></small><small id="calibrationSummary"></small>
 <table id="calibrationTable" hidden><thead><tr><th>Backend</th><th>Median</th><th>p95</th><th>WER</th><th>EN / TL / mixed WER</th></tr></thead><tbody id="calibrationRows"></tbody></table>
-<small id="engineFeedback" role="status"></small></details><details id="cleanupPanel"><summary>Cleanup &amp; writing style</summary>
+<small id="engineFeedback" role="status"></small></details><details id="cleanupPanel" hidden><summary>Cleanup &amp; writing style</summary>
 <p id="cleanupEffective" role="status">Effective profile: Balanced · Natural</p>
 <section><label>Processing <select id="cleanupMode" data-tip="Fast caps cleanup at basic formatting for minimum overhead. Balanced (default) adds conservative hesitations and narrow unambiguous self-corrections. Quality adds stricter punctuation checks without relaxing meaning preservation."><option value="fast">Fast</option><option value="balanced">Balanced (default)</option><option value="quality">Quality</option></select></label>
 <label>Style <select id="cleanupStyle" data-tip="Literal always wins and keeps spoken wording with whitespace normalization only. Natural (default) cleans lightly. Polished adds conservative sentence-boundary punctuation without paraphrasing, translating, or inventing commitments."><option value="literal">Literal</option><option value="natural">Natural (default)</option><option value="polished">Polished</option></select></label></section>
 <section><button id="saveCleanup" data-tip="Save these local cleanup preferences. Existing history versions and manual edits are never modified.">Save cleanup</button><button id="previewCleanup" data-tip="Preview the selected mode and style on a synthetic sample phrase. Does not use the microphone, clipboard, or history.">Preview on sample</button></section>
 <small id="cleanupHelp">Rule-based, offline, zero downloads. Literal always preserves spoken words; Fast always caps processing depth. Original wording is retained separately.</small>
 <small id="cleanupFeedback" role="status"></small>
-<small id="cleanupWarning" hidden role="alert"></small></details><details id="controls"><summary>Microphone, recording &amp; tray</summary>
+<small id="cleanupWarning" hidden role="alert"></small></details><details id="dictionaryPanel"><summary>Dictionary</summary>
+<p>Correct a word and Scribe remembers that spelling on this PC.</p>
+<ul id="dictionaryList"></ul>
+<small id="dictionaryNote" role="status"></small>
+<section><label>Add <input id="dictionaryInput" maxlength="80" autocomplete="off" placeholder="A name or term"></label><button id="dictionaryAdd" type="button">Add</button></section>
+</details><details id="controls"><summary>Microphone</summary>
 <div id="routing">
 <label class="wide">Microphone<select id="device" data-tip="Automatic uses the Windows default input. A missing manual selection stops recording instead of silently switching."></select></label>
-<label>Shortcut behavior<select id="mode" data-tip="Hold to talk, or tap once to start and again to finish. Both use your saved shortcut. Esc cancels."><option value="hold">Push to talk</option><option value="toggle">Tap to start and stop</option></select></label>
+<label hidden>Shortcut behavior<select id="mode"><option value="hold">Hold</option><option value="double">Double tap</option></select></label>
 <label>Overlay position<select id="position" data-tip="Place the indicator on the screen with the active window. Bottom center is the default."><option value="0">Bottom center</option><option value="1">Top center</option><option value="2">Bottom right</option></select></label>
 <label>Indicator size<select id="size" data-tip="Use a compact indicator or increase text and button size. Standard is the default."><option value="85">Compact</option><option value="100">Standard</option><option value="120">Large</option></select></label>
 <label class="check"><input type="checkbox" id="sounds" data-tip="Optional Windows sounds play when capture starts or ends. Off by default. Speakers can bleed into recordings.">Recording sounds</label>
-<label class="check wide"><input type="checkbox" id="reviewOnly" data-tip="Outside the draft, always hold text for review without reading or pasting into another app. Off by default.">Dictate anywhere for review only</label>
+<label class="check wide" hidden><input type="checkbox" id="reviewOnly" data-tip="Outside the draft, always hold text for review without reading or pasting into another app. Off by default.">Dictate anywhere for review only</label>
 <label class="check wide"><input type="checkbox" id="startup" data-tip="Launch to the tray at Windows sign-in. Uses local memory for speech. The mic stays off until you start. Default off.">Start in the tray when I sign in</label>
 </div>
 <small id="help">Automatic follows the Windows default. Refresh after connecting a new device. Wake listening stays off.</small>
-<section><button id="saveControls">Save controls</button><button id="refreshDevices">Refresh inputs</button><button id="previewOverlay">Preview indicator</button></section>
-<small id="deviceInfo" role="status"></small></details><details id="settings"><summary>Shortcut &amp; wake phrase</summary>
-<div id="prefs"><label>Hold <select id="mods" data-tip="Choose one modifier or None for a standalone function key. Windows may reserve some combinations."><option value="2">Ctrl</option><option value="1">Alt</option><option value="4">Shift</option><option value="0">None</option></select></label>
-<select id="key" data-tip="Choose a key beside your modifier. Alt and Z are the default." aria-label="Shortcut key"></select><label>Wake phrase <input id="phrase" data-tip="Saves the phrase locally for Phase 2. No wake listening is active." autocomplete="off" maxlength="60" placeholder="e.g. Hey Nova"></label><button id="save">Save</button></div><button id="resetKey">Use Alt + Z</button> <small id="shiftHint" hidden>Shift + Z replaces capital Z while Nova is open.</small><br>
-<small>Default · Alt + Z. For a single function key, choose None. Active while Nova is open. Wake listening is off. The phrase is saved locally for Phase 2.</small><br><small id="feedback" role="status"></small></details><footer><small>Whisper Turbo · Original wording<br><span id="deliveryLabel">Other apps · Verified Notepad only</span></small><input id="other" style="display:inline-block" aria-label="Second field for focus testing" placeholder="Focus test field"></footer>
-<p><small>Pending takes stay on this PC until resolved or discarded. Saved clip previews bypass history. Closing hides Nova in the tray. Quitting clears the draft.</small></p>
-<div id="desktopFooter"><button id="pause">Pause shortcut</button><button id="quit">Quit Nova</button></div>
-</main><dialog id="exitPanel"><h2>Quit Nova?</h2><p>The current draft will be cleared. Saved history and pending takes stay on this laptop.</p><section><button id="stay">Keep open</button><button id="leave">Discard draft and quit</button></section></dialog>
+<section><button id="saveControls" disabled>Save controls</button><button id="refreshDevices">Refresh inputs</button><button id="previewOverlay" hidden>Preview indicator</button></section>
+<small id="deviceInfo" role="status"></small></details><details id="speechPanel" open><summary>Speech</summary>
+<p>English uses TinyASR. Taglish uses Whisper large v3, which can mix English and Tagalog. Live words stay in this box. Other apps receive the finished sentence.</p>
+<label>Model <select id="speechModel"><option value="tinyasr">English · TinyASR</option><option value="taglish">Taglish · Whisper large v3</option></select></label>
+<button id="saveSpeech" type="button" disabled>Save</button>
+<small id="speechNote" role="status"></small>
+</details><details id="settings"><summary>Shortcut</summary>
+<div id="prefs"><label>Use <select id="talkMode" aria-label="How you talk"><option value="hold">Hold</option><option value="double">Double tap</option></select></label>
+<span id="holdKeys"><label>Hold <select id="mods" data-tip="Choose one modifier or None for a standalone function key. Windows may reserve some combinations."><option value="2">Ctrl</option><option value="1">Alt</option><option value="4">Shift</option><option value="0">None</option></select></label>
+<select id="key" data-tip="Choose a key beside your modifier. Shift and Z are the default." aria-label="Shortcut key"></select></span>
+<span id="doubleKeys" hidden><label>Key <select id="doubleKey" aria-label="Double tap key"><option value="17">Ctrl</option><option value="162">Left Ctrl</option><option value="163">Right Ctrl</option><option value="18">Alt</option></select></label></span>
+<label hidden>Wake phrase <input id="phrase" data-tip="Saves the phrase locally for Phase 2. No wake listening is active." autocomplete="off" maxlength="60" placeholder="e.g. Hey Nova"></label><button id="save" disabled>Save</button></div>
+<small id="shortcutHelp">One way to talk. Hold, or double tap. Not both.</small><br><small id="feedback" role="status"></small></details><footer><small>Speech stays on this PC. Nothing is sent.<br><span id="deliveryLabel">Other apps</span></small></footer>
+<div id="desktopFooter"><button id="pause">Pause shortcut</button><button id="quit">Quit Scribe</button></div>
+</main><dialog id="exitPanel"><h2>Quit Scribe?</h2><p>The current draft will be cleared. Saved history stays on this PC.</p><section><button id="stay">Keep open</button><button id="leave">Discard draft and quit</button></section></dialog>
 <dialog id="panel" aria-label="History and recovery"><header>History &amp; recovery<button id="closePanel">Close</button></header>
 <section><label for="retention">Keep completed text</label>
 <select id="retention" aria-describedby="policy"><option value="0">Off</option><option value="1">24 hours</option><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="-1">Until deleted</option></select>
@@ -141,5 +162,5 @@ main{padding-top:20px}h1{font-size:27px;margin-top:18px}#draft{height:126px}#con
 <section><button id="review">Review</button><button id="deleteRecord">Delete</button></section></div></div></div>
 <div id="confirmRow" hidden><span id="confirmText"></span> <button id="confirmNow">Confirm</button> <button id="back">Cancel</button></div>
 <p id="dbNote" role="status"></p></dialog>
-<script src="app.js"></script><script src="desktop.js"></script><script src="engine.js"></script><script src="cleanup.js"></script><script src="dashboard.js"></script><script src="capture.js"></script><script src="library.js"></script></html>
+<script src="app.js"></script><script src="dictionary.js"></script><script src="desktop.js"></script><script src="engine.js"></script><script src="cleanup.js"></script><script src="dashboard.js"></script><script src="capture.js"></script><script src="library.js"></script></html>
 

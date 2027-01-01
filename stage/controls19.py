@@ -18,7 +18,7 @@ def validate(o):
     fields = {k: o.get(k, v) for k, v in defaults.items()}
     if any(type(v) != type(defaults[k]) for k, v in fields.items()):
         raise ValueError()
-    if fields['mode'] not in ('hold', 'toggle') or fields['position'] not in (0, 1, 2) or fields['size'] not in (85, 100, 120) or len(fields['device']) > 512 or not (2 <= fields['wake_silence_sec'] <= 10):
+    if fields['mode'] not in ('hold', 'toggle', 'double') or fields['position'] not in (0, 1, 2) or fields['size'] not in (85, 100, 120) or len(fields['device']) > 512 or not (2 <= fields['wake_silence_sec'] <= 10):
         raise ValueError()
     return fields
 

@@ -10,11 +10,17 @@ fn checked_stage_dir(path:&std::path::Path){
 struct Worker(Child,BufReader<std::process::ChildStdout>);
 impl Drop for Worker { fn drop(&mut self) {let _=self.0.kill(); let _=self.0.wait();} }
 static WORKER: Mutex<Option<Worker>>=Mutex::new(None);
+fn speech_worker()->std::path::PathBuf{
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("speech21.py")
+}
 fn request(cmd:String)->Result<String,String>{
     let mut slot=WORKER.lock().map_err(|_|"locked")?;
     if slot.is_none(){
+        let worker_path=speech_worker();
+        if worker_path.file_name().and_then(|name|name.to_str())!=Some("speech21.py"){return Err("worker".into())}
+        let worker=worker_path.to_str().ok_or("worker")?;
         let mut c=Command::new(std::env::var("NOVA_PY").map_err(|_|"launcher")?)
-            .args(["-B",&std::env::var("NOVA_WORKER").map_err(|_|"launcher")?])
+            .args(["-B",worker])
             .env("PYTHONIOENCODING","utf-8")
             .env("PYTHONUTF8","1")
             .creation_flags(0x08000000).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_|"worker")?;
@@ -53,6 +59,10 @@ extern "system" {
 extern "system" {
     fn MessageBoxW(hwnd:*mut u8,text:*const u16,caption:*const u16,utype:u32)->i32;
 }
+#[link(name="shell32")]
+extern "system" {
+    fn ShellExecuteW(hwnd:*mut u8,op:*const u16,file:*const u16,params:*const u16,dir:*const u16,show:i32)->*mut u8;
+}
 fn main(){
     let is_test=in_test();
     let mutex:Vec<u16>=(if is_test{"Local\\NovaLabTest11\0"}else{"Local\\NovaStageFrontend\0"}).encode_utf16().collect();
@@ -66,8 +76,8 @@ fn main(){
           let name:Vec<u16>=(if is_test{"Local\\NovaStageRevealTest\0"}else{"Local\\NovaStageReveal\0"}).encode_utf16().collect();
           let h=CreateEventW(std::ptr::null(),0,0,name.as_ptr());if !h.is_null(){SetEvent(h);}
           if !same_ver && !is_test {
-            let msg:Vec<u16>="Another version of Nova is currently running. Please quit it and launch Nova 1.9.1 again.\0".encode_utf16().collect();
-            let cap:Vec<u16>="Nova 1.9.1\0".encode_utf16().collect();
+            let msg:Vec<u16>="Scribe is already running.\0".encode_utf16().collect();
+            let cap:Vec<u16>="Scribe\0".encode_utf16().collect();
             MessageBoxW(std::ptr::null_mut(),msg.as_ptr(),cap.as_ptr(),0x40);
           }
           return
@@ -77,7 +87,9 @@ fn main(){
     {
         let stage=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         let py_bench=std::path::Path::new(r"C:\Users\Administrator\Documents\Codex\2026-12-19\wja\work\bench\Scripts\python.exe");
-        std::env::set_var("NOVA_WORKER",stage.join("speech21.py"));
+        let worker=speech_worker();
+        if worker.file_name().and_then(|n|n.to_str())!=Some("speech21.py"){panic!("worker")}
+        std::env::set_var("NOVA_WORKER",worker);
         std::env::set_var("NOVA_PY",py_bench);
         let stamp=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock").as_nanos();
         let requested=std::env::args().find_map(|x|x.strip_prefix("--stage-relaunch-test=").map(str::to_owned));
@@ -102,7 +114,7 @@ fn main(){
           }
         }
     }).invoke_handler(tauri::generate_handler![call])
-        .run(tauri::generate_context!()).expect("Nova launch");
+        .run(tauri::generate_context!()).expect("Scribe launch");
 }
 use tauri::{Manager,menu::{Menu,MenuItem},tray::{TrayIconBuilder,TrayIconEvent,MouseButton,MouseButtonState}};
 extern "C" {
@@ -128,7 +140,7 @@ fn action(app:&tauri::AppHandle,id:&str){
 fn desktop(app:&mut tauri::App)->Result<(),Box<dyn std::error::Error>>{
  if unsafe{overlay_init()}==0{return Err("Unable to create recording indicator".into())}
  let menu=Menu::new(app)?;
- for (id,name) in [("open","Open Nova"),("record","Record to Nova / Stop"),("cancel","Cancel recording"),("pause","Pause / resume shortcut"),("history","History and recovery"),("preferences","Microphone and settings"),("quit","Quit Nova")]{
+ for (id,name) in [("open","Open Scribe"),("record","Record / Stop"),("cancel","Cancel recording"),("pause","Pause / resume shortcut"),("preferences","Microphone and shortcut"),("quit","Quit Scribe")]{
     let item=MenuItem::with_id(app,id,name,true,None::<&str>)?;
     menu.append(&item)?;
  }
@@ -137,15 +149,15 @@ fn desktop(app:&mut tauri::App)->Result<(),Box<dyn std::error::Error>>{
    if (x-16).pow(2)+(y-16).pow(2)>244{continue;}
    let bar=[(7,4),(12,9),(17,6),(22,10)].iter().any(|(s,h)|x>=*s&&x<*s+3&&(y-16).abs()<=*h);
    let i=((y*32+x)*4) as usize;
-   pixels[i..i+4].copy_from_slice(if bar{&[112,244,201,255]}else{&[13,50,58,255]});
+   pixels[i..i+4].copy_from_slice(if bar{&[77,163,255,255]}else{&[18,18,20,255]});
  }}
  let icon=tauri::image::Image::new_owned(pixels,32,32);
- let _tray=TrayIconBuilder::with_id("nova").icon(icon.clone()).tooltip("Nova • Starting")
+ let _tray=TrayIconBuilder::with_id("nova").icon(icon.clone()).tooltip("Scribe • Starting")
     .menu(&menu).show_menu_on_left_click(false)
     .on_menu_event(|app,e|action(app,e.id().as_ref()))
     .on_tray_icon_event(|tray,e|if matches!(e,TrayIconEvent::Click{button:MouseButton::Left,button_state:MouseButtonState::Up,..}){show_window(tray.app_handle())})
     .build(app)?;
- let w=app.get_webview_window("main").ok_or("Missing Nova window")?;
+ let w=app.get_webview_window("main").ok_or("Missing Scribe window")?;
  w.set_icon(icon)?;
  if std::env::args().any(|v|v=="--tray"){w.hide()?}
  let handle=app.handle().clone();
@@ -178,7 +190,14 @@ fn native(app:&tauri::AppHandle,cmd:&str)->Result<String,String>{
   return Ok(app.get_webview_window("main").map(|w|w.is_visible().unwrap_or(false)&&!w.is_minimized().unwrap_or(true)&&w.is_focused().unwrap_or(false)).unwrap_or(false).to_string());
  }
  else if cmd=="startup"{return Ok(std::env::args().any(|v|v=="--tray").to_string())}
- else if let Some(s)=cmd.strip_prefix("tray:"){if let Some(t)=app.tray_by_id("nova"){let _=t.set_tooltip(Some(format!("Nova • {}",s)));}}
+ else if let Some(url)=cmd.strip_prefix("open:"){
+  if url!="https://github.com/placson07/scribe/releases/latest"{return Err("invalid".into())}
+  let op:Vec<u16>="open\0".encode_utf16().collect();
+  let file:Vec<u16>=format!("{url}\0").encode_utf16().collect();
+  let rc=unsafe{ShellExecuteW(std::ptr::null_mut(),op.as_ptr(),file.as_ptr(),std::ptr::null(),std::ptr::null(),1)} as isize;
+  if rc<=32{return Err("open".into())}
+ }
+ else if let Some(s)=cmd.strip_prefix("tray:"){if let Some(t)=app.tray_by_id("nova"){let _=t.set_tooltip(Some(format!("Scribe • {}",s)));}}
  else if let Some(s)=cmd.strip_prefix("badge:"){
    let args:Vec<i32>=s.split(',').filter_map(|v|v.parse().ok()).collect();
    if args.len()!=3||!(0..=14).contains(&args[0])||!(0..=2).contains(&args[1])||!(80..=130).contains(&args[2]){return Err("invalid overlay".into())}

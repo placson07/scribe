@@ -17,6 +17,8 @@ from storage18 import Store, Conflict
 from scheduler18 import Scheduler
 from models18 import catalog,review
 from engine18 import Engine, EngineError
+from tinyasr_engine import TinyAsr
+from dictionary21 import Dictionary
 from cleanup15 import CleanupConfig, clean as cleanup_text
 
 # This staging worker cannot open the user's normal profile.
@@ -66,6 +68,8 @@ if diagnostic_folder.is_dir():
             try: leftover.unlink(missing_ok=True)
             except OSError: pass
 engine = Engine(profile)
+asr = TinyAsr()
+lexicon = Dictionary(profile / 'dictionary.json')
 engine_lock = threading.RLock()
 scheduler = Scheduler(profile,engine)
 cleanup_cfg = CleanupConfig(profile)
@@ -160,6 +164,18 @@ capture_lock = threading.RLock()
 watch_cancel = threading.Event()
 lastHeartbeat = 0
 interrupt_reason = None
+audio_q = queue.Queue()
+held_stream = None
+held_device = object()
+mic_lock = threading.Lock()
+ring = bytearray()
+ring_lock = threading.Lock()
+# Two seconds from before the take is armed, so a slow start cannot drop the first words.
+RING_MAX = 16000 * 2 * 2
+capturing = False
+take_pcm = bytearray()
+fed_at = 0
+heard_speech = False
 
 
 def _run_cleanup(raw_text, mode=None, style=None):
@@ -186,13 +202,35 @@ def score(a, b):
     return d[-1]
 
 
+def stt_status():
+    info = asr.info()
+    active = None
+    if info['ready']:
+        active = dict(backend='cpu', name='TinyASR English', id=None, threads=info['threads'], model='tinyasr', pack=info['pack'])
+    return dict(
+        mode=info['mode'],
+        active=active,
+        hardware=engine.hardware_fn(),
+        devices=[],
+        reason=info['reason'],
+        engine_error=info['error'],
+        blocked=False,
+        model='TinyASR English',
+        calibration=None,
+    )
+
+
 def load():
-    active = engine.prepare()
-    return dict(device=active['name'], backend=active['backend'], reason=engine.reason)
+    if speech_model() == 'taglish':
+        from taglish_engine import prepare
+        prepare()
+        return dict(device='Whisper large v3', backend='cpu', reason='Taglish. Whisper large v3 on CPU.', threads=4)
+    info = asr.prepare()
+    return dict(device='TinyASR English', backend='cpu', reason=asr.reason, threads=info['threads'])
 
 
 def decode(data):
-    return engine.decode(data)
+    return asr.decode(data)
 
 
 def sample(i):
@@ -220,15 +258,197 @@ def sample(i):
     return result
 
 
+def _hot_mic():
+    return bool(os.environ.get('NOVA_EXE')) and not os.environ.get('NOVA_TEST') and not os.environ.get('NOVA_REPLAY')
+
+
+def on_audio(data, frames, when, status):
+    """PortAudio callback. The device stays open. Samples are kept only while a take is running."""
+    global lastFrame, peak, write_error
+    lastFrame = time.monotonic()
+    raw = bytes(data)
+    if not raw:
+        return
+    try:
+        peak = min(100, max((abs(x) for x in memoryview(raw).cast('h')[::10]), default=0) // 118)
+    except (TypeError, ValueError):
+        pass
+    if capturing:
+        audio_q.put(raw)
+        if status is not None and getattr(status, 'input_overflow', False):
+            write_error = True
+        return
+    with ring_lock:
+        ring.extend(raw)
+        extra = len(ring) - RING_MAX
+        if extra > 0:
+            del ring[:extra]
+
+
+def clear_audio():
+    while True:
+        try:
+            audio_q.get_nowait()
+        except queue.Empty:
+            break
+
+
+def drain_audio():
+    """Move queued microphone bytes onto disk. Called only from the worker thread."""
+    global write_error
+    parts = []
+    while True:
+        try:
+            parts.append(audio_q.get_nowait())
+        except queue.Empty:
+            break
+    if not parts:
+        return b''
+    blob = b''.join(parts)
+    if out is not None:
+        try:
+            written = out.write(blob)
+            if written != len(blob):
+                write_error = True
+        except Exception:
+            write_error = True
+    return blob
+
+
+def _reset_feed():
+    global take_pcm, fed_at, heard_speech
+    take_pcm = bytearray()
+    fed_at = 0
+    heard_speech = False
+
+
+def _pcm_rms(blob):
+    count = len(blob) // 2
+    if count <= 0:
+        return 0.0
+    samples = array.array('h')
+    samples.frombytes(blob[:count * 2])
+    total = 0
+    for sample in samples:
+        total += sample * sample
+    return (total / count) ** 0.5
+
+
+def flush_live(final=False):
+    """Hold the quiet stretch after the key. Send TinyASR the speech, plus the half-second before it.
+
+    A long run of silence at the start makes the recognizer drop the first word.
+    """
+    global heard_speech, fed_at
+    pcm = drain_audio()
+    if pcm:
+        take_pcm.extend(pcm)
+    if not asr.live_active():
+        return ''
+    if not heard_speech:
+        window = 640
+        hits = 0
+        onset = None
+        index = 0
+        while index + window <= len(take_pcm):
+            if _pcm_rms(take_pcm[index:index + window]) >= 350:
+                hits += 1
+                if hits >= 2:
+                    onset = max(0, index - window)
+                    break
+            else:
+                hits = 0
+            index += window
+        if onset is None and not final:
+            return asr.live_text()
+        if onset is None:
+            chunk = bytes(take_pcm[fed_at:])
+        else:
+            heard_speech = True
+            start = max(0, onset - 16000)
+            chunk = bytes(take_pcm[start:])
+        fed_at = len(take_pcm)
+        if chunk:
+            try:
+                return asr.push_live(chunk)
+            except EngineError:
+                return asr.live_text()
+        return asr.live_text()
+    if len(take_pcm) > fed_at:
+        chunk = bytes(take_pcm[fed_at:])
+        fed_at = len(take_pcm)
+        try:
+            return asr.push_live(chunk)
+        except EngineError:
+            return asr.live_text()
+    return asr.live_text()
+
+
+def _close_held():
+    global held_stream, held_device
+    with mic_lock:
+        if held_stream is not None:
+            try:
+                held_stream.close()
+            except Exception:
+                pass
+        held_stream = None
+        held_device = object()
+
+
+def _acquire_mic(chosen, sd):
+    """Reuse one already-opened input so the next take does not open the device again."""
+    global held_stream, held_device
+    with mic_lock:
+        if held_stream is not None and held_device == chosen:
+            return held_stream
+        if held_stream is not None:
+            try:
+                held_stream.close()
+            except Exception:
+                pass
+            held_stream = None
+        held_stream = sd.RawInputStream(
+            device=chosen, channels=1, samplerate=16000, dtype='int16',
+            latency='low', blocksize=160, callback=on_audio,
+        )
+        held_device = chosen
+        return held_stream
+
+
+def _prime_mic():
+    if not _hot_mic():
+        return
+    try:
+        import sounddevice as sd
+        mic = _acquire_mic(controls.selected(), sd)
+        if not getattr(mic, 'active', False):
+            mic.start()
+    except Exception:
+        pass
+
+
 def stop():
-    global stream, out
+    global stream, out, held_stream, capturing
     with capture_lock:
         watch_cancel.set()
+        capturing = False
         try:
-            if stream:
-                stream.close()
+            if stream and not _hot_mic():
+                try:
+                    stream.stop()
+                    held_stream = stream
+                except Exception:
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass
+                    if held_stream is stream:
+                        held_stream = None
         finally:
             stream = None
+            _reset_feed()
+            asr.end_live()
             if out:
                 saved = out
                 out = None
@@ -285,6 +505,15 @@ def reconcile_interrupt():
 
 import keys21 as keys, controls19 as controls
 controls.init(profile)
+if controls.options.get('review'):
+    controls.options['review'] = False
+    _controls_path = profile / 'controls.json'
+    if _controls_path.exists():
+        _controls_data = json.loads(_controls_path.read_text('utf8'))
+        _controls_data['review'] = False
+        _controls_tmp = _controls_path.with_suffix('.tmp')
+        _controls_tmp.write_text(json.dumps(_controls_data), 'utf8')
+        os.replace(_controls_tmp, _controls_path)
 lastFrame = 0
 peak = 0
 keys.config = profile / 'preferences.json'
@@ -311,8 +540,8 @@ def _wake_decode(pcm_bytes):
     try:
         if stream or out:
             return {'text': ''}
-        engine.prepare()
-        return engine.decode(pcm_bytes, prepared=True)
+        asr.prepare()
+        return asr.decode(pcm_bytes, prepared=True)
     finally:
         engine_lock.release()
 
@@ -358,8 +587,8 @@ def _finalize_capture_pcm(pcm_bytes, source='wake_word', wake_phrase=''):
         store.queue(uid)
         gen = store.claim(uid)
         with engine_lock:
-            engine.prepare()
-            result = engine.decode(pcm_bytes, prepared=True)
+            asr.prepare()
+            result = asr.decode(pcm_bytes, prepared=True)
         raw_text = (result.get('text') or '').strip()
         if not raw_text:
             store.delete(uid)
@@ -402,13 +631,37 @@ def _drain_pending_wake_captures():
         _finalize_capture_pcm(pcm_bytes, source=source, wake_phrase=wake_phrase)
 
 
+def speech_model():
+    path = profile / 'speech-model.json'
+    try:
+        name = json.loads(path.read_text('utf8')).get('model')
+    except (OSError, ValueError):
+        return 'tinyasr'
+    return name if name in ('tinyasr', 'taglish') else 'tinyasr'
+
+def set_speech_model(name):
+    if name not in ('tinyasr', 'taglish'):
+        raise ValueError()
+    path = profile / 'speech-model.json'
+    tmp = path.with_suffix('.tmp')
+    tmp.write_text(json.dumps({'model': name}), 'utf8')
+    os.replace(tmp, path)
+    return dict(model=name, label='English · TinyASR' if name == 'tinyasr' else 'Taglish · Whisper large v3')
+
+def transcribe_pcm(data):
+    if speech_model() == 'taglish':
+        from taglish_engine import decode
+        return decode(data)
+    return asr.decode(data, prepared=True)
+
 def process_take(uid):
     with engine_lock:
-        try:engine.prepare()
-        except EngineError as exc:
-            store.defer_resource(uid,exc.code)
-            raise
-        return store.process(uid,lambda data:engine.decode(data,prepared=True),_run_cleanup)
+        if speech_model() != 'taglish':
+            try:asr.prepare()
+            except EngineError as exc:
+                store.defer_resource(uid,exc.code)
+                raise
+        return store.process(uid,transcribe_pcm,_run_cleanup)
 
 def save_diagnostic(uid):
     """Save one explicitly selected take, separately from transcript history."""
@@ -439,7 +692,7 @@ def save_diagnostic(uid):
 
 
 def command(cmd):
-    global stream, out, current, lastSweep, write_error, lastFrame, peak, lastHeartbeat, watch_cancel, diagnostic_armed, diagnostic_take, diagnostic_last, bridge_server, bridge_broker, bridge_target, bridge_target_record, bridge_quarantine_state, universal_target, universal_target_record
+    global stream, out, current, lastSweep, write_error, lastFrame, peak, lastHeartbeat, watch_cancel, diagnostic_armed, diagnostic_take, diagnostic_last, bridge_server, bridge_broker, bridge_target, bridge_target_record, bridge_quarantine_state, universal_target, universal_target_record, capturing
     try:
         recovery.validate_profile_paths(profile)
     except OSError:
@@ -508,21 +761,23 @@ def command(cmd):
         res = _run_cleanup(text, mode=mode, style=style)
         return dict(text=res.text, cleanup=res.metadata(), cleanupMs=res.cleanup_ms)
     if cmd == 'engine-status':
-        return engine.status()
+        return stt_status()
     if cmd.startswith('engine:'):
         if stream:
             raise Conflict()
         req = cmd[7:]
         try:
             if req == 'recheck':
-                engine.recheck()
+                asr.close()
+                asr.prepare()
             elif req == 'calibrate':
-                scheduler.queue('calibration')
+                return dict(**stt_status(), operation_error='calibration_unavailable')
             else:
-                engine.apply(req)
+                asr.set_mode(req)
+                asr.prepare()
         except EngineError as exc:
-            return dict(**engine.status(), operation_error=exc.code)
-        return engine.status()
+            return dict(**stt_status(), operation_error=exc.code)
+        return stt_status()
     if cmd.startswith('capture:'):
         req = json.loads(cmd[8:])
         op = req.get('op')
@@ -591,6 +846,7 @@ def command(cmd):
         if stream:
             raise Conflict()
         if cmd.startswith('controls:'):
+            _close_held()
             controls.save(json.loads(cmd[9:]))
         return controls.get(cmd == 'refresh-devices')
     if cmd == 'clear-pause':
@@ -638,7 +894,13 @@ def command(cmd):
         if action == 'read':
             return dict(versions=store.read(uid))
         if action == 'edit':
+            versions = store.read(uid)
+            previous = versions[0]['body'] if versions else ''
             store.edit(uid, req['rev'], req['text'])
+            added = lexicon.learn(previous, req['text'])
+            if added:
+                asr.set_bias(lexicon.context())
+            return dict(added=added, terms=lexicon.list())
         elif action == 'delete':
             if not recovery.delete_record(store,uid):raise Conflict()
             if uid == current: current=None
@@ -674,12 +936,26 @@ def command(cmd):
     if cmd in ('receipt:ready', 'receipt:held'):
         (root / 'work' / 'demo-status.log').write_text(cmd)
         return {}
+    if cmd == 'speech-model':
+        name = speech_model()
+        return dict(model=name, label='English · TinyASR' if name == 'tinyasr' else 'Taglish · Whisper large v3')
+    if cmd.startswith('speech-model:'):
+        if stream:
+            raise Conflict()
+        chosen = set_speech_model(cmd.split(':', 1)[1])
+        if chosen['model'] == 'taglish':
+            from taglish_engine import prepare
+            prepare()
+        else:
+            from taglish_engine import close
+            close()
+        return chosen
     if cmd == 'settings':
         return keys.configure()
     if cmd.startswith('save:'):
         return keys.configure(json.loads(cmd[5:]))
     if cmd in ('poll', 'draft-poll'):
-        time.sleep(.025)
+        time.sleep(.001)
         if stream:
             lastHeartbeat = time.monotonic()
             try:
@@ -689,7 +965,8 @@ def command(cmd):
             if lost or write_error:
                 interrupt('Mic interrupted · Audio may be incomplete')
                 return dict(event='lost', reason=reconcile_interrupt())
-        r = keys.poll(cmd == 'draft-poll', controls.options['review'], controls.options['mode'] == 'toggle') if keys.binding or keys.paused or keys.tracking else dict(event='unbound')
+        keys.talk_mode = 'double' if controls.options['mode'] in ('double', 'toggle') else 'hold'
+        r = keys.poll(cmd == 'draft-poll', False, keys.talk_mode == 'double') if keys.binding or keys.paused or keys.tracking else dict(event='unbound')
         if r.get('event') == 'lost':
             if stream:
                 interrupt('Shortcut interrupted · Audio may be incomplete')
@@ -698,7 +975,7 @@ def command(cmd):
             keys.flush()
         elif r.get('event') == 'cancel':
             _cancel_bridge_target()
-        elif r.get('event') == 'press' and not r.get('external') and not keys.tracking and not stream and cmd != 'draft-poll' and not controls.options['review']:
+        elif r.get('event') in ('press', 'double') and not r.get('external') and not keys.tracking and not stream and cmd != 'draft-poll':
             ut = capture_universal()
             if ut is not None:
                 universal_target = ut
@@ -706,6 +983,8 @@ def command(cmd):
                 r['external'] = True
             elif _try_capture_bridge_target() is not None:
                 r['external'] = True
+        if stream:
+            r['live'] = flush_live()
         r['level'] = peak if stream else 0
         if not stream:
             if ctypes.windll.user32.GetAsyncKeyState(27) & 32768:
@@ -957,25 +1236,23 @@ def command(cmd):
         lastHeartbeat = lastFrame
         peak = 0
         watch_cancel = threading.Event()
-        first_frame = threading.Event()
-        def callback(data, frames, when, status):
-            global write_error, lastFrame, peak
-            try:
-                lastFrame = time.monotonic()
-                peak = min(100, max((abs(x) for x in memoryview(data).cast('B').cast('h')[::10]), default=0) // 118)
-                written = out.write(bytes(data))
-                if written != len(data) or status.input_overflow:
-                    write_error = True
-                if written == len(data) and written > 0:
-                    first_frame.set()
-            except Exception:
-                write_error = True
+        clear_audio()
+        _reset_feed()
+        with ring_lock:
+            preroll = bytes(ring)
+            ring.clear()
+        if preroll:
+            audio_q.put(preroll)
+        capturing = True
         try:
+            asr.set_bias(lexicon.context())
             out = store.path(current).open('xb', buffering=0)
-            stream = sd.RawInputStream(device=chosen, channels=1, samplerate=16000, dtype='int16', blocksize=800, callback=callback)
-            stream.start()
-            if not first_frame.wait(2):raise OSError('Microphone produced no audio')
-            if write_error:raise OSError('Microphone input overflow')
+            stream = _acquire_mic(chosen, sd)
+            if not _hot_mic() or not getattr(stream, 'active', False):
+                stream.start()
+            if speech_model() != 'taglish':
+                asr.begin_live()
+                flush_live()
             keys.tracking = True
             lastHeartbeat = time.monotonic()
             controls.sound(True)
@@ -997,7 +1274,13 @@ def command(cmd):
         keys.tracking = False
         keys.close()
         keys.flush()
-        stop()
+        try:
+            capturing = False
+            drain_audio()
+            drain_audio()
+            asr.end_live()
+        finally:
+            stop()
         controls.sound(False)
         try:
             if reconcile_interrupt():
@@ -1013,6 +1296,7 @@ def command(cmd):
             if diagnostic_take == current:
                 diagnostic_last = save_diagnostic(current)
             diagnostic_take = None
+            # The live words are only the Scribe draft. The saved take is decoded again for the text that is inserted.
             return process_take(current)
         finally:
             wake_mgr.resume()
@@ -1030,12 +1314,29 @@ def command(cmd):
             recovery.cleanup_discarded_files(store,profile)
         wake_mgr.resume()
         return {}
+    if cmd == 'dictionary':
+        return dict(terms=lexicon.list())
+    if cmd.startswith('dictionary-add:'):
+        added = lexicon.add_manual(json.loads(cmd[16:]).get('text', ''))
+        asr.set_bias(lexicon.context())
+        return dict(added=added, terms=lexicon.list())
+    if cmd.startswith('dictionary-remove:'):
+        lexicon.remove(json.loads(cmd[19:]).get('text', ''))
+        asr.set_bias(lexicon.context())
+        return dict(terms=lexicon.list())
+    if cmd.startswith('dictionary-learn:'):
+        req = json.loads(cmd[18:])
+        added = lexicon.learn(req.get('original', ''), req.get('edited', ''))
+        if added:
+            asr.set_bias(lexicon.context())
+        return dict(added=added, terms=lexicon.list())
     if cmd == 'seq':
         return dict(seq=ctypes.windll.user32.GetClipboardSequenceNumber())
     raise ValueError()
 
 
 if __name__ == '__main__':
+    threading.Thread(target=_prime_mic, daemon=True).start()
     for s in (sys.stdin, sys.stdout):
         if hasattr(s, 'reconfigure'):
             try:
@@ -1058,6 +1359,7 @@ if __name__ == '__main__':
             except Exception: pass
         keys.uninstall_hook()
         scheduler.close()
+        asr.close()
         engine.close()
         stack.close()
         store.db.close()

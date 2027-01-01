@@ -103,13 +103,16 @@ $('saveEdit').onclick=async()=>{
   return
  }
  try{
-  await db('edit',snap.id,{rev:snap.revision,text:$('editor').value})
+  const saved=await db('edit',snap.id,{rev:snap.revision,text:$('editor').value})
   $('saveEdit').dataset.dirty='no'
   if(pendingId===snap.id)$('held').textContent=$('editor').value
   await refresh()
   const updated=records.find(r=>r.id===snap.id)
   if(updated)await inspect(updated)
-  note('Saved a new version. Earlier versions are unchanged.')
+  if(saved.added&&saved.added.length){
+   if(typeof renderDictionary==='function')renderDictionary(saved.terms)
+   note('Saved. Added to dictionary: '+saved.added.join(', '))
+  }else note('Saved a new version. Earlier versions are unchanged.')
  }catch{note('Save blocked. The item may have changed. Your edit is still in the box.')}
 }
 function confirmAction(msg,fn){
@@ -162,7 +165,7 @@ $('review').onclick=async()=>{
  if($('saveEdit').dataset.dirty==='yes')return
  const item=await db('select',selected)
  if(!item.id){note('This item is no longer available.');return}
- closePanel();hold(item.held,item.id,item.reason)
+ closePanel()
 }
 $('later').onclick=async()=>{if(state!=='held')return;show('busy','Saving for later…');try{await call('defer');pendingId=null;ready('Saved for later · Open History & recovery');draft.focus();await refresh()}catch{await recover()}}
 $('resolved').onclick=async()=>{
@@ -228,10 +231,10 @@ async function boot(){
  if(mode==='desktop')return desktopChecks()
  if(mode)return test()
  try{
-  await desktopInit();await refreshEngine();await refreshCleanup();const shortcut=await call('settings');reflect(shortcut);if(shortcut.hook_error)throw Error('shortcut protection');await refresh();await recover()
+  await desktopInit();await refreshEngine();await refreshCleanup();if(typeof loadSpeech==='function')await loadSpeech();const shortcut=await call('settings');reflect(shortcut);if(shortcut.hook_error)throw Error('shortcut protection');await refresh();await recover()
   if(state==='ready'){
-   show('loading','Verifying Whisper Turbo…')
-   const loaded=await call('load');await refreshEngine();ready(loaded.operation_error?'Speech engine unavailable · Review engine settings':'Ready · Microphone off');if(!await native('startup'))draft.focus()
+   show('loading','Verifying TinyASR English…')
+   const loaded=await call('load');await refreshEngine();ready(loaded.operation_error?'Speech engine unavailable · Review engine settings':'Ready · Microphone standing by');if(!await native('startup'))draft.focus()
   }
   await refreshCaptures()
   poll();maintenancePoll()

@@ -48,10 +48,10 @@ async function engineAction(action){
  if(before==='held'&&selectedId){
   try{
    const item=await db('select',selectedId)
-   if(item.id)hold(item.held,item.id,item.reason);else ready()
+   if(item.id)await hold(item.held,item.id);else ready()
   }catch{await recover()}
  }else if(before==='held')await recover()
- else{ready(engineInfo?.active?'Ready · Microphone off':'Speech engine unavailable · Recording can be saved for retry');draft.focus()}
+ else{ready(engineInfo?.active?'Ready · Microphone standing by':'Speech engine unavailable · Recording can be saved for retry');draft.focus()}
 }
 $('saveEngine').onclick=()=>engineAction($('engineMode').value)
 $('recheckEngine').onclick=()=>engineAction('recheck')

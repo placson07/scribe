@@ -264,7 +264,9 @@ class Store:
                     }
             engine = result.get('engine')
             label = None
-            if engine:
+            if engine and engine.get('model') == 'tinyasr':
+                label = f"TinyASR / {engine.get('pack', 'en')} / en / CPU / {engine.get('threads')} threads"
+            elif engine:
                 label = f"Whisper Turbo Q8_0 / transcribe.cpp 0.6.0 / {engine['backend'].upper()} / {engine['name']} / {engine['threads']} threads"
             self._last_unlink_ok = True
             result['text'] = self.commit(

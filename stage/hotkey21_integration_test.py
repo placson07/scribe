@@ -1,4 +1,8 @@
-"""Exercise worker-facing keyboard polling without interacting with user windows."""
+"""Exercise worker-facing keyboard polling without interacting with user windows.
+
+The first Shift+Z keydown must stay unconsumed here so RegisterHotKey can eat it.
+windows_hook21_test.py is the regression that fails if that letter reaches a text field.
+"""
 import sys
 sys.path.insert(0,'work')
 import keys21 as k

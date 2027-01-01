@@ -82,7 +82,10 @@ def insert(target,text,deadline=None):
         return bool(now and now[:3]==target[:3] and now[3]==old[:x]+text+old[x:])
     except OSError:return False
 config=Path(os.environ['LOCALAPPDATA'])/'NovaPhase11'/'preferences.json'
-default={'mods':1,'key':90,'phrase':''}
+default={'mods':4,'key':90,'phrase':'','double':17}
+_registered=False
+_dbl_lock=threading.Lock()
+_dbl={'ctrl':False,'dirty':False,'last_up':0.0,'fire':False,'stop':False}
 binding=None;ident=612;down=False;dest=None;popup=None;external=False;previous_chord=False
 # WH_KEYBOARD_LL consumes only repeats belonging to a registered shortcut hold.
 # The first keydown reaches RegisterHotKey, and physical keyup always passes.
@@ -109,6 +112,7 @@ k.GetModuleHandleW.restype=H
 
 def _keyboard_event(vk,is_down,mods,injected=False):
     binding=_hook_state['binding']
+    if talk_mode!='hold':return False
     if _is_special(binding):
         return special.event(vk,is_down,mods,injected)
     if injected or not binding or vk!=binding['key']:return False
@@ -143,7 +147,9 @@ def _hook_loop():
                 bit=2 if event.vkCode in (162,163,17) else 1 if event.vkCode in (164,165,18) else 8
                 if is_down:mods|=bit
                 else:mods &= ~bit
-            if _keyboard_event(event.vkCode,is_down,mods,bool(event.flags&0x10) and not bool(os.environ.get('NOVA_HOOK_TEST') and os.environ.get('NOVA_TEST'))):
+            injected=bool(event.flags&0x10) and not bool(os.environ.get('NOVA_HOOK_TEST') and os.environ.get('NOVA_TEST'))
+            _note_double(event.vkCode,is_down,mods,injected)
+            if _keyboard_event(event.vkCode,is_down,mods,injected):
                 return 1
         return u.CallNextHookEx(_hook,code,message,param)
     _hook_callback=callback
@@ -170,36 +176,92 @@ def uninstall_hook():
         u.PostThreadMessageW(_hook_state.get('thread',0),0x12,0,0)
         _hook_thread.join(timeout=2)
 
+def _double_keys():
+    wanted=int((binding or default).get('double') or 17)
+    if wanted==17:return (17,162,163),2
+    if wanted==18:return (18,164,165),1
+    return (wanted,),0
+
+def _note_double(vk,is_down,mods,injected=False):
+    """Two taps close together start a take. One later tap of the same key ends it."""
+    if injected:return
+    keys,bit=_double_keys()
+    with _dbl_lock:
+        if vk in keys:
+            if is_down:
+                if not _dbl['ctrl']:
+                    _dbl['ctrl']=True
+                    _dbl['dirty']=bool(mods&~bit) if bit else bool(mods)
+            elif _dbl['ctrl']:
+                clean=not _dbl['dirty']
+                _dbl['ctrl']=False
+                if clean:
+                    now=time.monotonic()
+                    if tracking:
+                        _dbl['stop']=True
+                        _dbl['last_up']=0.0
+                    elif now-_dbl['last_up']<=0.5:
+                        _dbl['fire']=True
+                        _dbl['last_up']=0.0
+                    else:
+                        _dbl['last_up']=now
+        elif is_down and vk not in (16,160,161,17,162,163,18,164,165,91,92):
+            _dbl['dirty']=True
+
+def _consume_double():
+    with _dbl_lock:
+        fired=_dbl['fire'];stop=_dbl['stop']
+        _dbl['fire']=False;_dbl['stop']=False
+        return fired,stop
+
+def _double_event():
+    fired,stop=_consume_double()
+    if stop and tracking:return 'stop'
+    if fired and not tracking:return 'double'
+    return ''
+
 def configure(value=None):
-    global binding,ident
+    global binding,ident,_registered
     first=value is None
     if first:value=json.loads(config.read_text('utf8')) if config.exists() else default
     mods=value['mods'];key=value['key'];phrase=value['phrase'].strip()
+    double_key=int(value.get('double') or 17)
+    if double_key not in (17,162,163,18,164,165):double_key=17
     migrate=first and mods in (3,5,6,7)
     if migrate:mods,key=default['mods'],default['key']
     if mods not in (0,1,2,4) or (mods==0 and key not in range(112,123)) or (mods==4 and key!=90 and key not in range(112,123) and not _is_special(dict(mods=mods,key=key))) or key not in [32,*range(48,58),*range(65,91),*range(112,123)] or len(phrase)>60 or not phrase.isprintable() and phrase:raise ValueError()
-    value=dict(mods=mods,key=key,phrase=phrase)
+    value=dict(mods=mods,key=key,phrase=phrase,double=double_key)
     change=not binding or (mods,key)!=(binding['mods'],binding['key'])
     if _hook_state['armed'] or special.held():raise RuntimeError('Release shortcut before changing it')
+    use_hook=_is_special(value)
     new=1225-ident
+    registered_now=False
+    # The hook lets the first Shift+Z through and eats only the repeats. RegisterHotKey
+    # is what stops that first letter reaching the focused app. Skipping it types Z.
     if change and not u.RegisterHotKey(None,new,mods|16384,key):
         return dict(conflict=True,settings=binding or value)
+    if change:registered_now=True
     try:
         if not first or migrate:
             config.parent.mkdir(parents=True,exist_ok=True)
             tmp=config.with_suffix('.tmp');tmp.write_text(json.dumps(value),'utf8');os.replace(tmp,config)
     except Exception:
-        if change:u.UnregisterHotKey(None,new)
+        if registered_now:u.UnregisterHotKey(None,new)
         raise
-    if change:
-        if binding:u.UnregisterHotKey(None,ident)
+    if change and _registered:
+        u.UnregisterHotKey(None,ident)
+        _registered=False
+    if registered_now:
         ident=new
+        _registered=True
     binding=value
-    _hook_state.update(binding=value,enabled=True,armed=False,down=bool(u.GetAsyncKeyState(value['key'])&32768))
-    if _is_special(value):special.configure(value,bool(u.GetAsyncKeyState(key)&32768))
+    hold_on=talk_mode!='double'
+    _hook_state.update(binding=value,enabled=hold_on and not use_hook,armed=False,down=bool(u.GetAsyncKeyState(value['key'])&32768))
+    if use_hook and hold_on:special.configure(value,bool(u.GetAsyncKeyState(key)&32768))
     else:special.disable()
     if not install_hook():
-        u.UnregisterHotKey(None,ident);binding=None;_hook_state.update(binding=None,enabled=False)
+        if _registered:u.UnregisterHotKey(None,ident);_registered=False
+        binding=None;_hook_state.update(binding=None,enabled=False)
         return dict(conflict=True,settings=value,hook_error=True)
     return dict(settings=value)
 def close():
@@ -217,11 +279,13 @@ def chord():
     return mods==binding["mods"]
 paused=False
 tracking=False
+talk_mode='hold'
 def pause(on):
-    global paused,binding
+    global paused,binding,_registered
     if paused==on:return dict(paused=paused)
     if on:
-        if binding and not u.UnregisterHotKey(None,ident):raise OSError()
+        if _registered and not u.UnregisterHotKey(None,ident):raise OSError()
+        _registered=False
         binding=None;_hook_state['enabled']=False;special.disable();paused=True;close()
     else:
         result=configure()
@@ -234,15 +298,36 @@ def flush():
     if _keyboard_state_special():special.finish()
 def manual_start():
     if _keyboard_state_special() and not down:special.manual_start()
+def _sync_mode():
+    global _registered
+    if paused or not binding:return
+    if talk_mode=='double':
+        if _registered:
+            u.UnregisterHotKey(None,ident)
+            _registered=False
+        special.disable()
+        _hook_state['enabled']=False
+        return
+    if _is_special(binding):
+        if not special.enabled:special.configure(binding,bool(u.GetAsyncKeyState(binding['key'])&32768))
+        _hook_state['enabled']=False
+        return
+    _hook_state['enabled']=True
+    if not _registered and u.RegisterHotKey(None,ident,binding['mods']|16384,binding['key']):
+        _registered=True
+
 def poll(local=False,review=False,toggle=False):
     global down,dest,external,previous_chord
     if paused:return dict(event='cancel' if tracking and u.GetAsyncKeyState(27)&32768 else '')
+    _sync_mode()
+    use_double=talk_mode=='double'
+    if not use_double:_consume_double()
     if _keyboard_state_special():
         m=w.MSG()
         while u.PeekMessageW(c.byref(m),None,0,0,1):
             if m.message!=786:u.TranslateMessage(c.byref(m));u.DispatchMessageW(c.byref(m))
-        if not tracking and not down:special.ready()
-        event=special.poll(recording=tracking,toggle=toggle or (tracking and not down))
+        if not tracking and not down and not use_double:special.ready()
+        event='' if use_double else special.poll(recording=tracking,toggle=toggle or (tracking and not down))
         if event=='press':
             if not tracking:
                 dest=None if review or local else capture()
@@ -252,20 +337,38 @@ def poll(local=False,review=False,toggle=False):
         if tracking and external and dest and capture()!=dest:dest=None
         if tracking and u.GetAsyncKeyState(27)&32768:event='cancel';close()
         if down and not event and not chord():event='release';close()
+        if use_double and not event:
+            kind=_double_event()
+            if kind=='double':
+                if not tracking:
+                    dest=None if review or local else capture()
+                    external=dest is not None
+                event='double'
+            elif kind:
+                event=kind
         return dict(event=event,external=external,trailing=bool(u.GetAsyncKeyState(binding['key'])&32768))
     m=w.MSG();event=''
+    if use_double and not event:
+        kind=_double_event()
+        if kind=='double':
+            if not tracking:
+                dest=None if review or local else capture()
+                external=dest is not None
+            event='double'
+        elif kind:
+            event=kind
     held=bool(binding and u.GetAsyncKeyState(binding['key'])&32768)
     pressed=chord()
     fresh=pressed and not previous_chord
     previous_chord=pressed
     while u.PeekMessageW(c.byref(m),None,0,0,1):
-        if binding and m.message==786 and m.wParam==ident and not down and (chord() or toggle) and (k.GetTickCount()-m.time)&0xffffffff < 250:
+        if not use_double and binding and m.message==786 and m.wParam==ident and not down and (chord() or toggle) and (k.GetTickCount()-m.time)&0xffffffff < 250:
             if not tracking:
                 dest=None if review or local else capture()
                 external=dest is not None
             down=True;event='press'
         else:u.TranslateMessage(c.byref(m));u.DispatchMessageW(c.byref(m))
-    if local and fresh and not down and pressed:
+    if not use_double and local and fresh and not down and pressed:
         if not tracking:dest=None;external=False
         down=True;event='press'
     if tracking and external and dest and capture()!=dest:dest=None

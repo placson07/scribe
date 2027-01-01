@@ -17,12 +17,48 @@ function reflectControls(data){
  $('sounds').checked=controls.sounds
  $('reviewOnly').checked=controls.review
  $('startup').checked=data.startup
- $('verb').textContent=controls.mode==='hold'?'Hold':'Press'
- $('hint').textContent=controls.mode==='hold'?'Release to finish.':'Press again to finish.'
+ const talking=controls.mode==='double'||controls.mode==='toggle'
+ $('mode').value=talking?'double':'hold'
+ if($('talkMode'))$('talkMode').value=talking?'double':'hold'
+ if($('holdKeys'))$('holdKeys').hidden=talking
+ if($('doubleKeys'))$('doubleKeys').hidden=!talking
+ $('verb').textContent=talking?'Double tap':'Hold'
+ $('hint').textContent=talking?'Press once to finish.':'Release to finish.'
+ if(talking)$('combo').textContent=($('doubleKey')&&$('doubleKey').selectedOptions[0]?$('doubleKey').selectedOptions[0].text:($('doubleName')?$('doubleName').textContent:'Ctrl'))
  $('deviceInfo').textContent=missing?'Selected input missing. Reconnect it or choose Automatic.':''
  $('deviceName').textContent=controls.device||'Windows default'
  $('modeLabel').textContent=controls.mode==='hold'?'Push to talk':'Toggle'
  $('deliveryLabel').textContent=controls.review?'Other apps · Review only':'Other apps · Universal dictation (no extensions)'
+ rememberControls()
+}
+let savedControlsForm=null,savedSpeech=null,savedShortcut=null
+function controlsChoice(){
+ return JSON.stringify(form())
+}
+function shortcutChoice(){
+ return [($('talkMode')||$('mode')).value,$('mods').value,$('key').value,$('doubleKey')?$('doubleKey').value:'17',$('phrase')?$('phrase').value:''].join('|')
+}
+function rememberControls(){savedControlsForm=controlsChoice()}
+function rememberShortcut(){savedShortcut=shortcutChoice();syncSaveButtons()}
+function controlsDirty(){return savedControlsForm!==null&&controlsChoice()!==savedControlsForm}
+function shortcutDirty(){return savedShortcut!==null&&shortcutChoice()!==savedShortcut}
+function speechDirty(){return !!($('speechModel')&&savedSpeech!==null&&$('speechModel').value!==savedSpeech)}
+function syncSaveButtons(){
+ const idle=['ready','held'].includes(typeof state==='undefined'?'':state)
+ $('save').disabled=!idle||paused||!shortcutDirty()
+ if($('saveSpeech'))$('saveSpeech').disabled=!idle||!speechDirty()
+ if($('saveControls'))$('saveControls').disabled=!idle||!controlsDirty()
+}
+if($('talkMode'))$('talkMode').onchange=()=>{
+ const talking=$('talkMode').value==='double'
+ if($('mode'))$('mode').value=talking?'double':'hold'
+ if($('holdKeys'))$('holdKeys').hidden=talking
+ if($('doubleKeys'))$('doubleKeys').hidden=!talking
+ $('verb').textContent=talking?'Double tap':'Hold'
+ $('hint').textContent=talking?'Press once to finish.':'Release to finish.'
+ if(talking&&$('doubleKey'))$('combo').textContent=$('doubleKey').selectedOptions[0].text
+ if($('feedback')&&$('feedback').textContent==='Saved.')$('feedback').textContent=''
+ syncSaveButtons()
 }
 async function desktopInit(){
  reflectControls(await call('controls'))
@@ -33,14 +69,22 @@ async function desktopInit(){
  })
 }
 function form(){
- return {device:$('device').value,mode:$('mode').value,position:+$('position').value,size:+$('size').value,
-  sounds:$('sounds').checked,review:$('reviewOnly').checked,startup:$('startup').checked}
+ return {device:$('device').value,mode:($('talkMode')?$('talkMode').value:$('mode').value),position:+$('position').value,size:+$('size').value,
+  sounds:$('sounds').checked,review:false,startup:$('startup').checked}
+}
+for(const id of ['device','position','size','sounds','startup']){
+ const el=$(id)
+ if(!el)continue
+ el.addEventListener('change',()=>{
+  if($('deviceInfo')&&$('deviceInfo').textContent.startsWith('Saved.'))$('deviceInfo').textContent=''
+  syncSaveButtons()
+ })
 }
 $('saveControls').onclick=async()=>{
  if(!['ready','held'].includes(state))return
  try{
   reflectControls(await call('controls:'+JSON.stringify(form())))
-  if(!$('deviceInfo').textContent)$('deviceInfo').textContent='Saved on this laptop.'
+  $('deviceInfo').textContent=$('deviceInfo').textContent?('Saved. '+$('deviceInfo').textContent):'Saved.'
   if(state==='ready')draft.focus()
  }catch{$('deviceInfo').textContent='Could not save. Check your input and startup permissions.'}
 }
@@ -53,18 +97,43 @@ $('refreshDevices').onclick=async()=>{
   for(const key of ['mode','position','size','device']){if(Array.from($(key).options).some(o=>o.value===String(unsaved[key])))$(key).value=unsaved[key]}
   $('sounds').checked=unsaved.sounds; $('reviewOnly').checked=unsaved.review; $('startup').checked=unsaved.startup
   $('deviceInfo').textContent='Input list refreshed. Save to apply any changes.'
+  syncSaveButtons()
  }catch{$('deviceInfo').textContent='Input refresh failed. Check Windows audio settings.'}
 }
 $('previewOverlay').onclick=()=>{if(state==='ready')badge(13,form())}
+async function loadSpeech(){
+  try{const x=await call('speech-model');if($('speechModel')){$('speechModel').value=x.model;savedSpeech=x.model};if($('engineName')&&x.label)$('engineName').textContent=x.label;syncSaveButtons()}catch{}
+}
+if($('speechModel'))$('speechModel').onchange=()=>{
+ if($('speechNote')&&$('speechNote').textContent==='Saved.')$('speechNote').textContent=''
+ syncSaveButtons()
+}
+if($('saveSpeech'))$('saveSpeech').onclick=async()=>{
+  if(!['ready','held'].includes(state)||!speechDirty())return
+  try{const x=await call('speech-model:'+$('speechModel').value);savedSpeech=$('speechModel').value;$('speechNote').textContent='Saved.';if($('engineName'))$('engineName').textContent=x.label;syncSaveButtons()}
+  catch{$('speechNote').textContent='Could not save the speech model.'}
+}
 $('hide').onclick=()=>{localActive=false;return native('hide')}
 $('pause').onclick=()=>trayAction('pause')
 $('quit').onclick=()=>trayAction('quit')
+const UPDATE_URL='https://github.com/placson07/scribe/releases/latest'
+function showModule(name){
+ if(['recording','starting','working'].includes(state)&&name!=='dictate')return
+ for(const id of ['dictate','ideas','insights']){const view=$('view-'+id);if(view)view.hidden=id!==name}
+ document.querySelectorAll('#moduleNav button').forEach(btn=>btn.classList.toggle('active',btn.dataset.view===name))
+}
+if($('moduleNav'))$('moduleNav').addEventListener('click',event=>{
+ const btn=event.target.closest('button')
+ if(btn&&btn.dataset.view)showModule(btn.dataset.view)
+})
+if($('checkUpdate'))$('checkUpdate').onclick=()=>call('native:open:'+UPDATE_URL)
 $('leave').onclick=()=>native('exit')
 $('stay').onclick=()=>$('exitPanel').close()
 function updateDesktop(next,msg){
  const idle=['ready','held'].includes(next)
- for(const key of ['pause','previewOverlay','saveControls','refreshDevices'])$(key).disabled=!idle
- $('save').disabled=!idle||paused
+ for(const key of ['pause','previewOverlay','refreshDevices'])$(key).disabled=!idle
+ if($('speechModel'))$('speechModel').disabled=!idle
+ syncSaveButtons()
  $('pause').textContent=paused?'Resume shortcut':'Pause shortcut'
  native('tray:'+(paused?'Shortcut paused':next==='ready'?'Ready · '+$('combo').textContent:msg.slice(0,50)))
 }
@@ -80,11 +149,13 @@ window.trayAction=async id=>{
  if(id==='cancel'){cancel();return}
  if(id==='record'){
   if(state==='recording'){finish();return}
-  if(state==='ready'&&!$('panel').open&&!$('exitPanel').open){await begin('review',true);return}
-  badge(5);return
+  if(state==='ready'&&!$('panel').open&&!$('exitPanel').open){
+   await begin(document.hasFocus()?'draft':'outside', controls.mode==='toggle')
+  }
+  return
  }
  if(id==='preferences'){$('controls').open=true;$('controls').scrollIntoView();return}
- if(id==='history'&&!$('panel').open){await $('library').onclick();return}
+ if(id==='history')return
  if(id==='pause'&&['ready','held'].includes(state)){
   const result=await call(paused?'resume':'pause')
   paused=result.paused
@@ -106,15 +177,28 @@ async function pollOnce(){
    if(r.event==='lost'){
     await recover();$('status').textContent=(r.reason||'Microphone interrupted')+' · Review partial audio before retrying.'
     badge(8)
+   }else if(r.event==='stop'&&state==='recording'){
+    finish()
+   }else if(r.event==='double'&&state==='recording'){
+    if(toggleTake)finish()
    }else if(state==='recording'){
+    if(r.live)showLive(r.live)
     const button=await native('level:'+(r.level||0))
     if(button===2||r.event==='cancel')cancel()
     else if(button===1||r.event==='press'||(r.event==='release'&&!toggleTake)){
      finish()
     }
+   }else if(r.event==='double'){
+    if(state==='ready'&&!$('panel').open&&!$('exitPanel').open){
+     if(r.external)await begin('outside',true)
+     else{localActive=true;draft.focus();await begin('draft',true)}
+    }
    }else if(r.event==='press'){
-    if(state==='ready'&&!$('panel').open&&!$('exitPanel').open&&(r.external||target()||controls.review)){
-     await begin(r.external?'outside':target()?'draft':'review',controls.mode==='toggle')
+    if(document.hasFocus())localActive=true
+    const ownWindow=document.hasFocus()&&(localActive||testFocus)
+    if(state==='ready'&&!$('panel').open&&!$('exitPanel').open&&(r.external||target()||controls.review||ownWindow)){
+     if(ownWindow&&!r.external&&!controls.review&&document.activeElement!==draft)draft.focus()
+     await begin(r.external?'outside':(target()||(ownWindow&&!controls.review))?'draft':'review',controls.mode==='toggle')
     }else if(!['starting','recording'].includes(state)){
      await call('reset')
      badge(state==='held'?5:9)
@@ -150,8 +234,6 @@ async function desktopChecks(){
   testFocus=true
   await desktopInit();await refreshCleanup();reflect(await call('settings'));await refresh();await recover();await call('load');ready();draft.focus()
   verify('diagnosticOffInitially',!(await call('diagnostic-status')).armed)
-  await $('diagnosticSave').onclick();verify('diagnosticArmed',(await call('diagnostic-status')).armed)
-  await $('diagnosticSave').onclick();verify('diagnosticDisarmed',!(await call('diagnostic-status')).armed)
   verify('tray', (await native('inspect')).tray)
   await dashboardRefresh()
   verify('dashboardInitial',$('sessionCount').textContent==='0'&&modelRows.length===3&&modelRows.filter(x=>x.active).length===1)
@@ -172,7 +254,7 @@ async function desktopChecks(){
   verify('closeToTray',!(await native('inspect')).windowVisible&&(await native('inspect')).tray)
   await native('show');await wait(100);draft.focus()
   await refreshEngine()
-  verify('engineModelPinned',engineInfo.model==='Whisper Turbo Q8_0'&&engineInfo.mode==='auto')
+  verify('engineModelPinned',engineInfo.model==='TinyASR English'&&engineInfo.mode==='cpu')
   verify('engineHardware',engineInfo.hardware.cpu>0&&engineInfo.hardware.ram_mib>0)
   verify('cleanupDefaults',cleanupInfo?.mode==='balanced'&&cleanupInfo?.style==='natural'&&cleanupInfo?.effective_profile==='balanced_natural')
   $('cleanupMode').value='fast';$('cleanupStyle').value='polished';await saveCleanup()
@@ -221,14 +303,11 @@ async function desktopChecks(){
    const rawRef=(clipRes.rawText||ref).trim()
    draft.value='';draft.focus()
    await scenario({clip:i})
-   if(i===0)await $('diagnosticSave').onclick()
    await event('press')
    await stable('recording'); await badgeQueue
-   if(i===0)verify('diagnosticActive',(await call('diagnostic-status')).active&&$('diagnosticInfo').textContent.includes('Saving this recording'))
    verify('listening'+i,(await native('inspect')).stage===2)
    await event('release',{trailing:i%2===1})
    await stable('ready');await badgeQueue
-   if(i===0){const saved=await diagnosticStatus();verify('diagnosticSaved',saved.result?.saved&&$('diagnosticInfo').textContent.includes('Saved unencrypted'));await call('diagnostic-delete:'+saved.result.id)}
    rows.push({clip:i,matched:draft.value.trim()===ref,rawNonEmpty:Boolean(rawRef),rawSameAsCleaned:rawRef===ref,cleanupProfile:clipRes.cleanup?.effective_profile,cleanupMs:clipRes.cleanupMs})
    verify('replay'+i,rows.at(-1).matched)
   }
@@ -281,9 +360,11 @@ async function desktopChecks(){
   verify('partialRetry', $('held').textContent.trim()===(await call('clip:4')).text.trim())
   await discard();await stable('ready')
   draft.value='';draft.focus();await scenario({clip:6})
-  await event('press');await stable('recording');$('other').focus()
+  const other=document.createElement('input');document.body.append(other)
+  await event('press');await stable('recording');other.focus()
   await event('release');await stable('held')
-  verify('focusChange',draft.value===''&&$('other').value==='')
+  verify('focusChange',draft.value===''&&other.value==='')
+  other.remove()
   const heldId=pendingId,heldText=$('held').textContent
   const changing=engineAction('recheck')
   verify('heldActionsLocked',['later','resolved','retry','discard','cleanupMode','cleanupStyle','saveCleanup'].every(id=>$(id).disabled))

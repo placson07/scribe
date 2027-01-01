@@ -1,3 +1,6 @@
+# Local handoff notes stay on this PC
+notes/
+
 # Private / runtime user data (NEVER commit)
 stage/profiles/
 **/profiles/
