@@ -86,7 +86,7 @@ async function discard(){
 }
 async function run(cmd,dest){
  const retryId=pendingId
- const t=now();abort=false;badge(0);show('working','')
+ const t=now();abort=false;badge(0);show('working','Transcribing…')
  try{
   if(['outside','retry'].includes(cmd)||diagnosticCurrent)cancelBtn.disabled=true
   const result=cmd==='retry'?await db('retry',retryId):await call(cmd)
@@ -177,10 +177,11 @@ function clearLive(){
 }
 async function begin(kind='draft',toggle=true){
  const outside=kind==='outside'
+ void call('ui-log:begin kind='+kind+' state='+state+' lock='+beginLock+' focus='+document.hasFocus()).catch(()=>{})
  if(state!=='ready'||beginLock)return
  beginLock=true
  try{
- if(kind==='draft'&&!testFocus&&!localActive)localActive=await native('window-active')
+ if(kind==='draft'&&!testFocus&&!localActive)localActive=document.hasFocus()||await native('window-active')
  if(state!=='ready')return
  pendingId=null;toggleTake=toggle
  if(kind==='draft'){
@@ -195,10 +196,11 @@ async function begin(kind='draft',toggle=true){
  liveLocked=false
  liveBase=typeof token==='object'?{value:token.value,a:token.a,b:token.b}:null
  abort=stopRequested=false
- show('recording','');badge(2)
+ show('starting','Listening…');badge(2)
  try{const started=await call(outside?'external':'start');diagnosticCurrent=!!started.diagnostic;micFallback=!!started.micFallback;void diagnosticStatus()
+ show('recording','Listening…')
  if(abort)await discard();else if(stopRequested)finish()
- }catch{clearLive();badge(7);try{await call('reset')}catch{}await diagnosticStatus();await recover();if(state==='ready')ready('Could not start. Check the microphone and permissions.')}
+ }catch(e){void call('ui-log:begin-err '+String(e).slice(0,80)).catch(()=>{});clearLive();badge(7);try{await call('reset')}catch{}await diagnosticStatus();await recover();if(state==='ready')ready('Could not start. Check the microphone and permissions.')}
  }finally{beginLock=false}
 }
 function finish(){
@@ -213,7 +215,7 @@ function cancel(){
  else if(['starting','working'].includes(state)){abort=true;show('busy','Discarding…')}
 }
 for(const b of [talk,sample,cancelBtn])b.onmousedown=e=>e.preventDefault()
-talk.onclick=()=>{if(state==='recording')finish();else{draft.focus();begin()}}
+talk.onclick=()=>{void call('ui-log:talk-click state='+state+' focus='+document.hasFocus()).catch(()=>{});if(state==='recording')finish();else{draft.focus();begin()}}
 sample.onclick=()=>{draft.focus();run('clip:'+(clip++%10),target())}
 cancelBtn.onclick=cancel
 $('discard').onclick=()=>{if(state==='held')return discard()}
@@ -278,7 +280,7 @@ function reflect(r,announce){
 $('save').onclick=async()=>{
  if(!['ready','held'].includes(state)){$('feedback').textContent='Finish recording first.';return}
  if(typeof shortcutDirty==='function'&&!shortcutDirty())return
- const keys={mods:+$('mods').value,key:+$('key').value,phrase:$('phrase').value,double:17}
+ const keys={mods:+$('mods').value,key:+$('key').value,phrase:$('phrase').value,double:+($('doubleKey')?.value||17)}
  let saved
  try{saved=await call('save:'+JSON.stringify(keys))}
  catch{$('feedback').textContent='Unable to save. Check the shortcut and try again.';return}

@@ -15,11 +15,16 @@ mod update;
 mod worker;
 
 use paths::AppPaths;
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Manager, State};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsIconic, IsWindowVisible};
 use worker::AppRuntime;
+
+static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
 
 fn in_test() -> bool {
     std::env::var_os("NOVA_TEST")
@@ -134,6 +139,7 @@ fn main() {
             let h = CreateEventW(std::ptr::null(), 0, 0, name.as_ptr());
             if !h.is_null() {
                 SetEvent(h);
+                CloseHandle(h);
             }
             if !same_ver && !is_test {
                 let msg: Vec<u16> = "Scribe is already running.\0".encode_utf16().collect();
@@ -273,6 +279,9 @@ fn desktop(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         })
         .build(app)?;
     let w = app.get_webview_window("main").ok_or("Missing Scribe window")?;
+    if let Ok(hwnd) = w.hwnd() {
+        MAIN_HWND.store(hwnd.0 as isize, Ordering::Release);
+    }
     w.set_icon(icon)?;
     if std::env::args().any(|v| v == "--tray") {
         w.hide()?;
@@ -336,15 +345,18 @@ fn native(app: &tauri::AppHandle, cmd: &str) -> Result<String, String> {
     } else if cmd == "exit" {
         app.exit(0);
     } else if cmd == "window-active" {
-        return Ok(app
-            .get_webview_window("main")
-            .map(|w| {
-                w.is_visible().unwrap_or(false)
-                    && !w.is_minimized().unwrap_or(true)
-                    && w.is_focused().unwrap_or(false)
-            })
-            .unwrap_or(false)
-            .to_string());
+        let raw = MAIN_HWND.load(Ordering::Acquire);
+        let active = if raw != 0 {
+            let hwnd = HWND(raw as *mut _);
+            unsafe {
+                GetForegroundWindow() == hwnd
+                    && IsWindowVisible(hwnd).as_bool()
+                    && !IsIconic(hwnd).as_bool()
+            }
+        } else {
+            false
+        };
+        return Ok(active.to_string());
     } else if cmd == "startup" {
         return Ok(std::env::args().any(|v| v == "--tray").to_string());
     } else if let Some(url) = cmd.strip_prefix("open:") {

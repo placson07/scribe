@@ -134,6 +134,7 @@ impl Store {
             fence,
         };
         let _ = store.sweep();
+        let _ = store.cleanup_discarded_files();
 
         let missing_ids: Vec<String> = {
             let mut stmt = store
@@ -176,7 +177,8 @@ impl Store {
         if days >= 0 {
             let cutoff = now_secs() - 86400.0 * (days as f64);
             let _ = self.db.execute(
-                "DELETE FROM records WHERE kind='dictation' AND finished IS NOT NULL AND (?1=0 OR finished<=?2)",
+                "DELETE FROM records WHERE kind='dictation' AND finished IS NOT NULL AND (?1=0 OR finished<=?2)
+                 AND NOT EXISTS (SELECT 1 FROM delivery_intents di WHERE di.record_id=records.id AND di.state IN ('reserved','sending','uncertain'))",
                 params![days, cutoff],
             );
         }
@@ -366,7 +368,7 @@ impl Store {
         );
     }
 
-    fn stats(&self, uid: &str) -> Option<(i64, Option<i64>)> {
+    pub fn stats(&self, uid: &str) -> Option<(i64, Option<i64>)> {
         self.db
             .query_row(
                 r#"SELECT v.body,(SELECT SUM(end_ms-start_ms) FROM segments WHERE record=r.id)
@@ -379,7 +381,7 @@ impl Store {
             .flatten()
     }
 
-    fn write_usage(&self, words: i64, audio_ms: Option<i64>, app: &str) {
+    pub fn write_usage(&self, words: i64, audio_ms: Option<i64>, app: &str) {
         let clean_name = app.split_whitespace().collect::<Vec<_>>().join(" ");
         let trimmed: String = clean_name.chars().take(80).collect();
         let name = if trimmed.is_empty() {

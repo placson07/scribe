@@ -1037,4 +1037,46 @@ mod tests {
 
         let _ = fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn live_taglish_cpu_fallback_turbo() {
+        let paths = AppPaths::resolve(true).unwrap();
+        let Some(native_dir) = paths.find_native_dir() else {
+            return;
+        };
+        let Some(model_path) = paths.find_model_file(TURBO_FILE) else {
+            return;
+        };
+        let zip_path = PathBuf::from(std::env::var_os("USERPROFILE").unwrap())
+            .join("Documents")
+            .join("Nova voice set.zip");
+        if !zip_path.is_file() {
+            return;
+        }
+        let mut archive = zip::ZipArchive::new(File::open(&zip_path).unwrap()).unwrap();
+        let mut wav_bytes = Vec::new();
+        archive.by_name("0.wav").unwrap().read_to_end(&mut wav_bytes).unwrap();
+        let pcm = extract_wav_pcm(&wav_bytes);
+        let api = TranscribeApi::load_from_dir(&native_dir).unwrap();
+        let t0 = Instant::now();
+        let (m, s) = TaglishEngine::open_session(&api, &model_path, TRANSCRIBE_BACKEND_CPU, ptr::null(), 8).unwrap();
+        let load_ms = t0.elapsed().as_millis();
+        let mut eng = TaglishEngine {
+            current: "taglish".into(),
+            loaded_key: Some("taglish".into()),
+            backend: "cpu".into(),
+            threads: 8,
+            api: Some(api),
+            model: m,
+            session: s,
+        };
+        let res = eng.decode(&pcm, &paths).unwrap();
+        println!(
+            "Taglish CPU-only [turbo] load={}ms decode={}ms text={:?}",
+            load_ms, res["inference"], res["text"]
+        );
+        assert_eq!(res["engine"]["backend"].as_str(), Some("cpu"));
+        assert!(!res["text"].as_str().unwrap_or("").is_empty());
+        eng.close_model();
+    }
 }

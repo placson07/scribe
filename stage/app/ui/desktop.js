@@ -154,7 +154,7 @@ if($('saveSpeech'))$('saveSpeech').onclick=async()=>{
     speechBusy=false;syncSaveButtons()
     if(failure){$('speechModel').value=savedSpeech;syncSaveButtons();return}
   }
-  try{$('speechNote').textContent='Loading '+$('speechModel').selectedOptions[0].text+'…';const x=await call('speech-model:'+chosen);savedSpeech=$('speechModel').value;$('speechNote').textContent='Saved.';if($('engineName'))$('engineName').textContent=x.label;syncSaveButtons()}
+  try{$('speechNote').textContent='Loading '+($('speechModel').selectedOptions[0]?.text||chosen)+'…';const x=await call('speech-model:'+chosen);savedSpeech=$('speechModel').value;$('speechNote').textContent='Saved.';if($('engineName'))$('engineName').textContent=x.label;syncSaveButtons()}
   catch{$('speechNote').textContent='Could not save the speech model.';syncSaveButtons()}
 }
 if($('hide'))$('hide').onclick=()=>{localActive=false;return native('hide')}
@@ -206,7 +206,7 @@ window.trayAction=async id=>{
   }
   return
  }
- if(id==='preferences'){$('controls').open=true;$('controls').scrollIntoView();return}
+ if(id==='preferences'){showModule('settings');$('controls').open=true;$('controls').scrollIntoView();return}
  if(id==='history')return
  if(id==='pause'&&['ready','held'].includes(state)){
   const result=await call(paused?'resume':'pause')
@@ -263,7 +263,8 @@ async function pollOnce(){
     }
    }
   }
- }catch{
+ }catch(e){
+  void call('ui-log:poll-err '+String(e).slice(0,80)).catch(()=>{})
   await recover();badge(14)
  }
 }
@@ -274,6 +275,74 @@ async function poll(){
  if(!pollEnabled)return
  setTimeout(poll,state==='recording'?25:['ready','held'].includes(state)?15:90)
 }
+
+// Local DOM shortcut fallback when Scribe's own WebView2 window is foreground
+// (Windows/WebView2 does not forward foreground keys to the host process's WH_KEYBOARD_LL).
+const localDbl={down:false,dirty:false,lastUp:0}
+let localHoldDown=false
+window.addEventListener('keydown',e=>{
+ if(paused)return
+ const isDouble=controls.mode==='double'||controls.mode==='toggle'
+ if(isDouble){
+  if(e.key==='Control'){
+   if(!localDbl.down){
+    localDbl.down=true
+    localDbl.dirty=e.altKey||e.shiftKey||e.metaKey
+   }
+  }else if(localDbl.down&&!['Shift','Control','Alt','Meta'].includes(e.key)){
+   localDbl.dirty=true
+  }
+  return
+ }
+ if(!activeKey)return
+ const mods=+e.altKey+2*e.ctrlKey+4*e.shiftKey+8*e.metaKey
+ if(!e.repeat&&e.keyCode===activeKey.key&&mods===activeKey.mods){
+  e.preventDefault()
+  if(state==='ready'&&!$('panel').open&&!$('exitPanel').open){
+   localHoldDown=true
+   if(currentModule!=='dictate'&&currentModule!=='ideas')showModule('dictate')
+   localActive=true;pickBox().focus();void begin('draft',false)
+  }
+ }else if(localHoldDown&&e.repeat&&e.keyCode===activeKey.key){
+  e.preventDefault()
+ }
+},true)
+window.addEventListener('keyup',e=>{
+ if(paused)return
+ const isDouble=controls.mode==='double'||controls.mode==='toggle'
+ if(isDouble){
+  if(e.key==='Control'&&localDbl.down){
+   const clean=!localDbl.dirty
+   localDbl.down=false
+   if(clean){
+    if(state==='recording'||state==='starting'){
+     localDbl.lastUp=0
+     finish()
+    }else if(state==='ready'&&!$('panel').open&&!$('exitPanel').open){
+     const t=performance.now()
+     if(localDbl.lastUp&&t-localDbl.lastUp<=500){
+      localDbl.lastUp=0
+      if(currentModule!=='dictate'&&currentModule!=='ideas')showModule('dictate')
+      localActive=true;pickBox().focus();void begin('draft',true)
+     }else{
+      localDbl.lastUp=t
+     }
+    }
+   }
+  }
+  return
+ }
+ if(localHoldDown&&activeKey){
+  const modReleased=(activeKey.mods&1&&!e.altKey)||(activeKey.mods&2&&!e.ctrlKey)||(activeKey.mods&4&&!e.shiftKey)||(activeKey.mods&8&&!e.metaKey)
+  if(e.keyCode===activeKey.key||modReleased){
+   localHoldDown=false
+   if(state==='recording'||state==='starting')finish()
+  }
+ }
+},true)
+window.addEventListener('blur',()=>{
+ localDbl.down=false;localDbl.dirty=false;localDbl.lastUp=0;localHoldDown=false
+})
 
 async function desktopChecks(){
  const checks={},rows=[]

@@ -305,6 +305,7 @@ struct DoubleState {
     last_up: Option<Instant>,
     fire: bool,
     stop: bool,
+    last_diag: Option<String>,
 }
 
 impl DoubleState {
@@ -314,6 +315,7 @@ impl DoubleState {
         self.last_up = None;
         self.fire = false;
         self.stop = false;
+        self.last_diag = None;
     }
 
     fn note(&mut self, vk: u32, is_down: bool, mods: u32, injected: bool, tracking: bool, now: Instant) {
@@ -330,6 +332,10 @@ impl DoubleState {
             } else if self.ctrl_down {
                 let clean = !self.dirty;
                 self.ctrl_down = false;
+                let dt_ms = self
+                    .last_up
+                    .map(|prev| now.saturating_duration_since(prev).as_millis() as i64)
+                    .unwrap_or(-1);
                 if clean {
                     if tracking {
                         self.stop = true;
@@ -344,6 +350,10 @@ impl DoubleState {
                         self.last_up = Some(now);
                     }
                 }
+                self.last_diag = Some(format!(
+                    "vk={vk} clean={clean} mods={mods} dt_ms={dt_ms} tracking={tracking} fire={} stop={}",
+                    self.fire, self.stop
+                ));
             }
         } else if is_down
             && !matches!(vk, 16 | 160 | 161 | 17 | 162 | 163 | 18 | 164 | 165 | 91 | 92)
@@ -357,6 +367,10 @@ impl DoubleState {
         self.fire = false;
         self.stop = false;
         out
+    }
+
+    fn take_diag(&mut self) -> Option<String> {
+        self.last_diag.take()
     }
 }
 
@@ -373,6 +387,7 @@ struct SharedHook {
     hook_armed: AtomicBool,
     hook_down: AtomicBool,
     hook_handle: AtomicIsize,
+    allow_injected_test: AtomicBool,
     wake_event: usize,
     hotkey_events: Mutex<VecDeque<u32>>,
     hotkey_id: Mutex<i32>,
@@ -466,6 +481,9 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
                 }
 
                 let mut injected = (kb.flags.0 & LLKHF_INJECTED) != 0;
+                if injected && shared.allow_injected_test.load(Ordering::Relaxed) {
+                    injected = false;
+                }
                 #[cfg(test)]
                 {
                     TEST_HOOK_CALLS.fetch_add(1, Ordering::Relaxed);
@@ -571,6 +589,8 @@ pub struct HotkeyController {
 
 impl HotkeyController {
     pub fn new(profile_dir: &Path, double_mode: bool) -> Self {
+        let allow_inj = std::env::var_os("NOVA_TEST").is_some_and(|v| !v.is_empty())
+            && std::env::var_os("NOVA_HOOK_TEST").is_some_and(|v| !v.is_empty());
         let shared = GLOBAL_HOOK
             .get_or_init(|| {
                 let ev = unsafe { CreateEventW(None, false, false, None) }
@@ -589,12 +609,14 @@ impl HotkeyController {
                     hook_armed: AtomicBool::new(false),
                     hook_down: AtomicBool::new(false),
                     hook_handle: AtomicIsize::new(0),
+                    allow_injected_test: AtomicBool::new(allow_inj),
                     wake_event: ev,
                     hotkey_events: Mutex::new(VecDeque::new()),
                     hotkey_id: Mutex::new(HOTKEY_ID_BASE),
                 })
             })
             .clone();
+        shared.allow_injected_test.store(allow_inj, Ordering::Release);
         shared.talk_mode_double.store(double_mode, Ordering::Release);
 
         let (cmd_tx, cmd_rx) = mpsc::channel::<ThreadCmd>();
@@ -758,6 +780,10 @@ impl HotkeyController {
 
     pub fn signal_wake(&self) {
         signal_wake(self.shared.wake_event);
+    }
+
+    pub fn take_double_diag(&self) -> Option<String> {
+        self.shared.dbl.lock().ok().and_then(|mut d| d.take_diag())
     }
 
     pub fn configure(&mut self, raw: Option<&Value>) -> Result<Value, String> {
@@ -970,8 +996,6 @@ impl HotkeyController {
         let trailing = key_down_async(b.key);
 
         if is_special(b.mods, b.key) {
-            // Drain unused WM_HOTKEY ticks in special mode
-            self.shared.hotkey_events.lock().unwrap().clear();
             let mut sp = self.shared.special.lock().unwrap();
             if !tracking && !self.down && !use_double {
                 sp.ready();
@@ -987,11 +1011,27 @@ impl HotkeyController {
             } else if event == "release" {
                 self.down = false;
             }
+            // Fallback to WM_HOTKEY when Scribe itself is foreground and WH_KEYBOARD_LL is bypassed.
+            let tick_now = unsafe { GetTickCount() };
+            let pressed = chord_held(&b);
+            let mut hk_events = self.shared.hotkey_events.lock().unwrap();
+            while let Some(msg_time) = hk_events.pop_front() {
+                if !use_double
+                    && !self.down
+                    && event.is_empty()
+                    && (pressed || toggle)
+                    && tick_now.wrapping_sub(msg_time) < 250
+                {
+                    self.down = true;
+                    event = "press";
+                }
+            }
+            drop(hk_events);
             if tracking && key_down_async(27) {
                 event = "cancel";
                 self.down = false;
             }
-            if self.down && event.is_empty() && !chord_held(&b) {
+            if self.down && event.is_empty() && !pressed {
                 event = "release";
                 self.down = false;
             }

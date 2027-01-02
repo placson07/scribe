@@ -138,12 +138,14 @@ impl AppPaths {
     }
 
     pub fn find_tinyasr_dir(&self) -> Option<PathBuf> {
-        let candidates = [
+        let mut candidates = vec![
             self.tinyasr_dir.clone(),
             self.exe_dir.join("stage").join("runtime").join("tinyasr"),
             self.stage_dir.join("runtime").join("tinyasr"),
-            PathBuf::from(r"C:\Users\Administrator\Workspace\tinyasr\target\release"),
         ];
+        if !self.portable {
+            candidates.push(PathBuf::from(r"C:\Users\Administrator\Workspace\tinyasr\target\release"));
+        }
         candidates
             .into_iter()
             .find(|dir| dir.join("tinyasr.dll").is_file())

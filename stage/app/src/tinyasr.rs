@@ -222,8 +222,10 @@ impl TinyAsr {
         let dll_path = dll_dir.join("tinyasr.dll");
         let model_root = if dll_dir.join(format!("{PACK}.tzf.gz")).is_file() {
             dll_dir.clone()
-        } else {
+        } else if !paths.portable {
             PathBuf::from(r"C:\Users\Administrator\Workspace\tinyasr\models")
+        } else {
+            dll_dir.clone()
         };
         let asr_gz = model_root.join(format!("{PACK}.tzf.gz"));
         let vad_gz = model_root.join("silero_vad.onnx.gz");

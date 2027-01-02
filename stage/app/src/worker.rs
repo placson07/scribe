@@ -71,6 +71,11 @@ impl AppRuntime {
             }
         }
         // Fast lock-free paths that must never stall behind model loading or decoding.
+        if let Some(msg) = cmd.strip_prefix("ui-log:") {
+            let trimmed: String = msg.chars().take(180).collect();
+            debug_log(&self.paths.profile_dir, &format!("ui: {trimmed}"));
+            return Ok("{}".to_string());
+        }
         if cmd == "speech-download-status" {
             let mut val = self.dl_state.lock().unwrap().to_json();
             val["workerMs"] = json!(t0.elapsed().as_millis() as u64);
@@ -121,6 +126,7 @@ pub struct Worker {
     universal_target: Option<UniversalTarget>,
     universal_target_record: Option<String>,
     last_sweep: Instant,
+    last_poll_cmd: &'static str,
 }
 
 impl Worker {
@@ -148,6 +154,7 @@ impl Worker {
             universal_target: None,
             universal_target_record: None,
             last_sweep: Instant::now(),
+            last_poll_cmd: "",
         };
         let model = w.speech_model();
         debug_log(
@@ -609,6 +616,7 @@ impl Worker {
                 self.taglish.prepare(&self.paths)?;
             } else if chosen_name == "tinyasr" {
                 self.taglish.close_model();
+                self.asr.prepare(&self.paths)?;
             } else {
                 return Err("invalid speech model".into());
             }
@@ -647,6 +655,17 @@ impl Worker {
         }
 
         if cmd == "poll" || cmd == "draft-poll" {
+            let static_cmd = if cmd == "draft-poll" { "draft-poll" } else { "poll" };
+            if self.last_poll_cmd != static_cmd {
+                debug_log(
+                    &self.paths.profile_dir,
+                    &format!("poll-mode: {} -> {static_cmd}", self.last_poll_cmd),
+                );
+                self.last_poll_cmd = static_cmd;
+            }
+            if let Some(diag) = self.keys.take_double_diag() {
+                debug_log(&self.paths.profile_dir, &format!("ctrl-up ({static_cmd}): {diag}"));
+            }
             if self.audio.active && (self.audio.is_lost() || self.audio.write_error()) {
                 let uid = self.current.clone();
                 let lost = self.audio.is_lost();
@@ -780,6 +799,7 @@ impl Worker {
                 return Ok(result);
             }
             let text = result.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+            let usage_stats = self.store.stats(&rid);
             let (state, reason) = deliver_universal(&mut self.store, &target, &rid, &text);
             debug_log(
                 &self.paths.profile_dir,
@@ -792,7 +812,11 @@ impl Worker {
             result["delivery_reason"] = Value::String(reason);
             if state == "delivered" {
                 result["delivered"] = Value::Bool(true);
-                self.store.note_usage(&rid, &target.exe_name);
+                if let Some((words, audio_ms)) = usage_stats {
+                    self.store.write_usage(words, audio_ms, &target.exe_name);
+                } else {
+                    self.store.note_usage(&rid, &target.exe_name);
+                }
                 if self.current.as_deref() == Some(rid.as_str()) {
                     self.current = None;
                 }

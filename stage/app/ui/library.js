@@ -231,7 +231,7 @@ async function boot(){
  if(mode==='desktop')return desktopChecks()
  if(mode)return test()
  try{
-  await desktopInit();await refreshEngine();await refreshCleanup();if(typeof loadSpeech==='function')await loadSpeech();const shortcut=await call('settings');reflect(shortcut);if(shortcut.hook_error)throw Error('shortcut protection');await refresh();await recover()
+  await desktopInit();await refreshEngine();await refreshCleanup();if(typeof refreshDictionary==='function')await refreshDictionary();if(typeof loadSpeech==='function')await loadSpeech();const shortcut=await call('settings');reflect(shortcut);if(shortcut.hook_error)throw Error('shortcut protection');await refresh();await recover()
   if(state==='ready'){
    show('loading','Verifying speech engine…')
    const loaded=await call('load');await refreshEngine();ready(loaded.operation_error?'Speech engine unavailable · Review speech settings':'Ready · Microphone standing by');if(!await native('startup'))draft.focus()
