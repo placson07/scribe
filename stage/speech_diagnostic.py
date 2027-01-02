@@ -328,7 +328,7 @@ def command(cmd):
             current = None
         return {}
     if cmd in ('receipt:ready', 'receipt:held'):
-        (root / 'work' / 'demo-status.log').write_text(cmd)
+        (root / 'demo-status.log').write_text(cmd)
         return {}
     if cmd == 'settings':
         return keys.configure()

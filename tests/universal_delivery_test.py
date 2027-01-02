@@ -247,7 +247,7 @@ def test_live_extension_free_browser():
     seq_before = u32.GetClipboardSequenceNumber()
     js = r"""
 const fs = require('fs'), os = require('os'), path = require('path');
-const { chromium } = require('C:\\Users\\Administrator\\Documents\\Codex\\2026-12-19\\et-s-continue-my-nova-project\\work\\handy\\node_modules\\playwright');
+const { chromium } = require('C:\\Users\\Administrator\\Naix\\projects\\Scribe\\node_modules\\playwright');
 const readline = require('readline');
 const rl = readline.createInterface({ input: process.stdin });
 const waitCmd = () => new Promise(res => rl.once('line', res));

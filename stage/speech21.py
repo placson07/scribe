@@ -8,7 +8,7 @@ from contextlib import ExitStack
 WHISPER_MODELS = ('taglish', 'large')
 MODEL_LABELS = {'tinyasr': 'English · TinyASR', 'taglish': 'Taglish · Whisper large v3 turbo', 'large': 'Taglish · Whisper large v3'}
 
-root = Path(r'C:\Users\Administrator\Documents\Codex\2026-12-19\et-s-continue-my-nova-project')
+root = Path(__file__).resolve().parent.parent
 old = Path(r'C:\Users\Administrator\Documents\Codex\2026-12-19\wja')
 base = old / 'outputs' / 'Nova'
 for native in (
@@ -1006,7 +1006,7 @@ def command(cmd):
             current = None
         return {}
     if cmd in ('receipt:ready', 'receipt:held'):
-        (root / 'work' / 'demo-status.log').write_text(cmd)
+        (root / 'demo-status.log').write_text(cmd)
         return {}
     if cmd == 'taglish-offer' or cmd.startswith('taglish-offer:'):
         from taglish_engine import offer

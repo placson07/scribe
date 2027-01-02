@@ -5,7 +5,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { chromium } = require('C:\\Users\\Administrator\\Documents\\Codex\\2026-12-19\\et-s-continue-my-nova-project\\work\\handy\\node_modules\\playwright');
+const { chromium } = require('C:\\Users\\Administrator\\Naix\\projects\\Scribe\\node_modules\\playwright');
 
 const EXT_DIR = 'C:\\Users\\Administrator\\Workspace\\nova-cross-app-dev\\extension';
 const EXT_ID = 'ngbheddadbhgjhkpgfaaedonoklpggeh';
