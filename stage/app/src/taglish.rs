@@ -1,4 +1,4 @@
-use crate::paths::AppPaths;
+use crate::paths::{debug_log, AppPaths};
 use libloading::Library;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -411,7 +411,7 @@ pub fn offer(paths: &AppPaths, model: &str) -> Result<Value, String> {
 
     let message = match (runtime_present, model_present) {
         (false, true) => format!(
-            "Download Taglish runtime? It is about 17 MB (Vulkan GPU engine). Scribe saves it in its native folder and uses the internet this one time to run {}.",
+            "Download Taglish runtime? It is about 17 MB (GPU/CPU engine). Scribe saves it in its native folder and uses the internet this one time to run {}.",
             spec.name
         ),
         (true, false) => format!(
@@ -419,7 +419,7 @@ pub fn offer(paths: &AppPaths, model: &str) -> Result<Value, String> {
             spec.name, spec.size_label
         ),
         (false, false) => format!(
-            "Download {} and the Taglish GPU engine? It is about 862 MB total (17 MB runtime + 845 MB model). Scribe uses the internet this one time.",
+            "Download {} and the Taglish engine? It is about 862 MB total (17 MB runtime + 845 MB model). Scribe uses the internet this one time.",
             spec.name
         ),
         (true, true) => unreachable!(),
@@ -632,6 +632,14 @@ pub struct TaglishEngine {
     model: *mut c_void,
     session: *mut c_void,
     loaded_key: Option<String>,
+    verified_key: Option<String>,
+    cpu_fallback_since: Option<Instant>,
+}
+
+const CPU_RETRY_GPU_AFTER: Duration = Duration::from_secs(120);
+
+fn is_runtime_failure(err: &str) -> bool {
+    err.starts_with("transcribe_run failed")
 }
 
 unsafe impl Send for TaglishEngine {}
@@ -646,6 +654,8 @@ impl TaglishEngine {
             model: ptr::null_mut(),
             session: ptr::null_mut(),
             loaded_key: None,
+            verified_key: None,
+            cpu_fallback_since: None,
         }
     }
 
@@ -654,6 +664,8 @@ impl TaglishEngine {
         if self.current != key {
             self.close_model();
             self.current = key.to_string();
+            self.verified_key = None;
+            self.cpu_fallback_since = None;
         }
         Ok(())
     }
@@ -755,7 +767,7 @@ impl TaglishEngine {
         Ok((model, session))
     }
 
-    pub fn prepare(&mut self, paths: &AppPaths) -> Result<(), String> {
+    fn load_session(&mut self, paths: &AppPaths, allow_gpu: bool) -> Result<(), String> {
         if !self.session.is_null() && self.loaded_key.as_deref() == Some(self.current.as_str()) {
             return Ok(());
         }
@@ -764,20 +776,36 @@ impl TaglishEngine {
         let model_path = paths
             .find_model_file(spec.file)
             .ok_or_else(|| format!("{} missing", spec.name))?;
-        let digest = sha256_file(&model_path)?;
-        if !digest.eq_ignore_ascii_case(spec.digest) {
-            return Err("integrity".into());
+        if self.verified_key.as_deref() != Some(self.current.as_str()) {
+            let digest = sha256_file(&model_path)?;
+            if !digest.eq_ignore_ascii_case(spec.digest) {
+                return Err("integrity".into());
+            }
+            self.verified_key = Some(self.current.clone());
         }
         self.ensure_api(paths)?;
         let api = self.api.as_ref().unwrap();
-        if let Some(gpu) = Self::pick_vulkan_gpu(api) {
-            if let Ok((m, s)) = Self::open_session(api, &model_path, TRANSCRIBE_BACKEND_VULKAN, gpu, 4) {
-                self.model = m;
-                self.session = s;
-                self.backend = "vulkan".into();
-                self.threads = 4;
-                self.loaded_key = Some(self.current.clone());
-                return Ok(());
+        let mut had_gpu = false;
+        if allow_gpu {
+            if let Some(gpu) = Self::pick_vulkan_gpu(api) {
+                had_gpu = true;
+                match Self::open_session(api, &model_path, TRANSCRIBE_BACKEND_VULKAN, gpu, 4) {
+                    Ok((m, s)) => {
+                        self.model = m;
+                        self.session = s;
+                        self.backend = "vulkan".into();
+                        self.threads = 4;
+                        self.loaded_key = Some(self.current.clone());
+                        self.cpu_fallback_since = None;
+                        return Ok(());
+                    }
+                    Err(err) => {
+                        debug_log(
+                            &paths.profile_dir,
+                            &format!("load fallback: vulkan session failed err={err}"),
+                        );
+                    }
+                }
             }
         }
         let (m, s) = Self::open_session(api, &model_path, TRANSCRIBE_BACKEND_CPU, ptr::null(), 8)?;
@@ -786,6 +814,20 @@ impl TaglishEngine {
         self.backend = "cpu".into();
         self.threads = 8;
         self.loaded_key = Some(self.current.clone());
+        if had_gpu {
+            self.cpu_fallback_since = Some(Instant::now());
+        }
+        Ok(())
+    }
+
+    pub fn prepare(&mut self, paths: &AppPaths) -> Result<(), String> {
+        self.load_session(paths, true)
+    }
+
+    fn prepare_cpu(&mut self, paths: &AppPaths) -> Result<(), String> {
+        self.close_model();
+        self.load_session(paths, false)?;
+        self.cpu_fallback_since = Some(Instant::now());
         Ok(())
     }
 
@@ -807,6 +849,37 @@ impl TaglishEngine {
             return Err("no signal".into());
         }
         self.prepare(paths)?;
+        let retry_gpu = self.backend == "cpu"
+            && self
+                .cpu_fallback_since
+                .map(|t| t.elapsed() >= CPU_RETRY_GPU_AFTER)
+                .unwrap_or(false);
+        if retry_gpu {
+            debug_log(&paths.profile_dir, "recovery: retry Vulkan GPU after CPU fallback");
+            self.close_model();
+            self.load_session(paths, true)?;
+            if self.backend == "cpu" {
+                self.cpu_fallback_since = Some(Instant::now());
+            }
+            debug_log(
+                &paths.profile_dir,
+                &format!("recovery: Vulkan retry backend={}", self.backend),
+            );
+        }
+        match self.run_once(&samples, data.len()) {
+            Ok(v) => Ok(v),
+            Err(err) if is_runtime_failure(&err) => {
+                debug_log(
+                    &paths.profile_dir,
+                    &format!("recovery: decode failed backend={} err={err}", self.backend),
+                );
+                self.recover_after_runtime_failure(paths, &samples, data.len())
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    fn run_once(&self, samples: &[f32], byte_len: usize) -> Result<Value, String> {
         let api = self.api.as_ref().ok_or("unavailable")?;
         let spec = model_spec(&self.current)?;
 
@@ -856,7 +929,7 @@ impl TaglishEngine {
         Ok(json!({
             "text": text,
             "inference": elapsed_ms,
-            "seconds": ((data.len() as f64 / 32000.0) * 100.0).round() / 100.0,
+            "seconds": ((byte_len as f64 / 32000.0) * 100.0).round() / 100.0,
             "model": spec.id,
             "engine": {
                 "model": spec.id,
@@ -866,6 +939,62 @@ impl TaglishEngine {
                 "threads": self.threads,
             },
         }))
+    }
+
+    fn recover_after_runtime_failure(
+        &mut self,
+        paths: &AppPaths,
+        samples: &[f32],
+        byte_len: usize,
+    ) -> Result<Value, String> {
+        let failed_backend = self.backend.clone();
+        self.close_model();
+        self.api = None;
+        match self.load_session(paths, true) {
+            Ok(()) => {
+                debug_log(
+                    &paths.profile_dir,
+                    &format!("recovery: runtime reloaded backend={}", self.backend),
+                );
+                match self.run_once(samples, byte_len) {
+                    Ok(v) => {
+                        debug_log(
+                            &paths.profile_dir,
+                            &format!("recovery: retry ok backend={}", self.backend),
+                        );
+                        return Ok(v);
+                    }
+                    Err(err) if is_runtime_failure(&err) => {
+                        debug_log(
+                            &paths.profile_dir,
+                            &format!("recovery: retry failed backend={} err={err}", self.backend),
+                        );
+                        if self.backend == "cpu" {
+                            return Err(err);
+                        }
+                    }
+                    Err(err) => return Err(err),
+                }
+            }
+            Err(err) => {
+                debug_log(
+                    &paths.profile_dir,
+                    &format!("recovery: reload failed err={err}"),
+                );
+            }
+        }
+        debug_log(
+            &paths.profile_dir,
+            &format!("recovery: switching to CPU after {failed_backend} failure"),
+        );
+        self.prepare_cpu(paths)?;
+        match self.run_once(samples, byte_len) {
+            Ok(v) => {
+                debug_log(&paths.profile_dir, "recovery: CPU fallback ok");
+                Ok(v)
+            }
+            Err(err) => Err(err),
+        }
     }
 
     pub fn close_model(&mut self) {
@@ -1038,6 +1167,43 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp);
     }
 
+    fn fixture_wav_16k() -> Option<(Vec<u8>, Vec<f32>)> {
+        let wav_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("tests")
+            .join("_tinyasr_en.wav");
+        if !wav_path.is_file() {
+            return None;
+        }
+        let wav = fs::read(&wav_path).ok()?;
+        let pcm = extract_wav_pcm(&wav);
+        let rate = u32::from_le_bytes([wav[24], wav[25], wav[26], wav[27]]).max(1);
+        let src: Vec<i16> = pcm
+            .chunks_exact(2)
+            .map(|c| i16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        if src.is_empty() {
+            return None;
+        }
+        let n_out = ((src.len() as u64 * 16000) / rate as u64) as usize;
+        let mut samples = Vec::with_capacity(n_out);
+        for i in 0..n_out {
+            let pos = i as f64 * rate as f64 / 16000.0;
+            let idx = pos.floor() as usize;
+            let frac = pos - idx as f64;
+            let a = src[idx.min(src.len() - 1)] as f64;
+            let b = src[(idx + 1).min(src.len() - 1)] as f64;
+            samples.push(((a + (b - a) * frac) / 32768.0) as f32);
+        }
+        let mut pcm16 = Vec::with_capacity(samples.len() * 2);
+        for s in &samples {
+            let v = (s * 32768.0).round().clamp(-32768.0, 32767.0) as i16;
+            pcm16.extend_from_slice(&v.to_le_bytes());
+        }
+        Some((pcm16, samples))
+    }
+
     #[test]
     fn live_taglish_cpu_fallback_turbo() {
         let paths = AppPaths::resolve(true).unwrap();
@@ -1047,16 +1213,10 @@ mod tests {
         let Some(model_path) = paths.find_model_file(TURBO_FILE) else {
             return;
         };
-        let zip_path = PathBuf::from(std::env::var_os("USERPROFILE").unwrap())
-            .join("Documents")
-            .join("Nova voice set.zip");
-        if !zip_path.is_file() {
+        let Some((pcm, _)) = fixture_wav_16k() else {
+            println!("Skipping CPU fallback live test (fixture wav missing)");
             return;
-        }
-        let mut archive = zip::ZipArchive::new(File::open(&zip_path).unwrap()).unwrap();
-        let mut wav_bytes = Vec::new();
-        archive.by_name("0.wav").unwrap().read_to_end(&mut wav_bytes).unwrap();
-        let pcm = extract_wav_pcm(&wav_bytes);
+        };
         let api = TranscribeApi::load_from_dir(&native_dir).unwrap();
         let t0 = Instant::now();
         let (m, s) = TaglishEngine::open_session(&api, &model_path, TRANSCRIBE_BACKEND_CPU, ptr::null(), 8).unwrap();
@@ -1069,6 +1229,8 @@ mod tests {
             api: Some(api),
             model: m,
             session: s,
+            verified_key: Some("taglish".into()),
+            cpu_fallback_since: None,
         };
         let res = eng.decode(&pcm, &paths).unwrap();
         println!(
@@ -1078,5 +1240,55 @@ mod tests {
         assert_eq!(res["engine"]["backend"].as_str(), Some("cpu"));
         assert!(!res["text"].as_str().unwrap_or("").is_empty());
         eng.close_model();
+    }
+
+    #[test]
+    fn runtime_failure_classification() {
+        assert!(is_runtime_failure("transcribe_run failed: out of memory"));
+        assert!(is_runtime_failure("transcribe_run failed: device lost"));
+        assert!(!is_runtime_failure("no_text"));
+        assert!(!is_runtime_failure("no signal"));
+        assert!(!is_runtime_failure("invalid audio"));
+        assert!(!is_runtime_failure("model load failed: out of memory"));
+    }
+
+    #[test]
+    fn live_runtime_recovery_reloads_vulkan_large() {
+        let paths = AppPaths::resolve(true).unwrap();
+        if paths.find_native_dir().is_none() {
+            println!("Skipping runtime recovery live test (native/ missing)");
+            return;
+        }
+        let Ok(spec) = model_spec("large") else { return };
+        if paths.find_model_file(spec.file).is_none() {
+            println!("Skipping runtime recovery live test (large model missing)");
+            return;
+        }
+        let Some((pcm, samples)) = fixture_wav_16k() else {
+            println!("Skipping runtime recovery live test (fixture wav missing)");
+            return;
+        };
+        let mut engine = TaglishEngine::new();
+        engine.select("large").unwrap();
+        engine.prepare(&paths).unwrap();
+        if engine.backend != "vulkan" {
+            println!("Skipping runtime recovery live test (no Vulkan GPU)");
+            engine.close_model();
+            return;
+        }
+        let byte_len = pcm.len();
+        let t0 = Instant::now();
+        let res = engine
+            .recover_after_runtime_failure(&paths, &samples, byte_len)
+            .expect("runtime recovery should decode on reloaded Vulkan session");
+        println!(
+            "Runtime recovery [large] backend={} ms={} text={:?}",
+            engine.backend,
+            t0.elapsed().as_millis(),
+            res["text"]
+        );
+        assert_eq!(engine.backend, "vulkan");
+        assert!(!res["text"].as_str().unwrap_or("").is_empty());
+        engine.close_model();
     }
 }

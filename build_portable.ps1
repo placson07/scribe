@@ -43,7 +43,7 @@ Scribe 2.0.0 (Pure Rust Portable)
 1. Double-click scribe.exe to start Scribe. No Python, installer, or admin rights needed.
 2. English dictation (TinyASR) works offline right out of the box.
 3. To use Taglish dictation, open Settings -> Speech, select "Taglish · Whisper large v3 turbo", and click Save.
-   Scribe will ask once before downloading the Vulkan GPU engine (~17 MB) and Whisper turbo model (~845 MB).
+   Scribe will ask once before downloading the Taglish engine (~17 MB, GPU with CPU fallback) and Whisper turbo model (~845 MB).
 4. Hold Shift+Z (or switch to Double tap Ctrl in Settings -> Shortcut) to dictate into any app.
 5. Audio and transcripts stay on this PC.
 
