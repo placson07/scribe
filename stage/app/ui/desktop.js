@@ -255,8 +255,6 @@ async function pollOnce(){
      await call('reset')
      badge(state==='held'?5:9)
     }
-   }else if(!testFocus && ['ready','held'].includes(state) && typeof pollCaptureStatus==='function'){
-    await pollCaptureStatus()
    }
   }
  }catch{

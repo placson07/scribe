@@ -20,6 +20,8 @@ function mirrorIdeaStatus(){
  el.textContent=$('status').textContent
 }
 const now=()=>performance.now()
+function engineBusy(){}
+async function refreshEngine(){}
 function show(next,msg){
  state=next;updateDesktop(next,msg||$('status').textContent||'Ready');engineBusy(next);cleanupBusy(next);$('library').disabled=!['ready','held','error'].includes(next);if(msg)$('status').textContent=msg
  talk.disabled=!['ready','recording'].includes(next);talk.classList.toggle('live',next==='recording')

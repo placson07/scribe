@@ -78,7 +78,7 @@ main{padding-top:24px}h1{font:500 16px 'Segoe UI';margin-top:16px}#draft{height:
 #captureDetail{margin-top:10px;padding:10px;border:1px solid #c9d6d4;border-radius:9px;background:white;display:grid;gap:8px}
 #captureEditTitle,#captureEditBody{font-size:14px;padding:8px}#captureEditBody{height:84px}
 </style>
-<main><header><div id="system"><span id="appVersion">v1.0.0</span><button id="checkUpdate" type="button">Update</button></div></header>
+<main><header><div id="system"><span id="appVersion">v2.0.0</span><button id="checkUpdate" type="button">Update</button></div></header>
 <p id="updateNote" role="status"></p>
 <nav id="moduleNav" aria-label="Modules"><button type="button" class="active" data-view="dictate">Dictate</button><button type="button" data-view="ideas">Ideas</button><button type="button" data-view="insights">Insights</button><button type="button" data-view="settings">Settings</button></nav>
 <div id="view-dictate">
@@ -139,7 +139,7 @@ main{padding-top:24px}h1{font:500 16px 'Segoe UI';margin-top:16px}#draft{height:
 <small id="help">Automatic follows the Windows default. Refresh after connecting a new device. Wake listening stays off.</small>
 <section><button id="saveControls" disabled>Save controls</button><button id="refreshDevices">Refresh inputs</button><button id="previewOverlay" hidden>Preview indicator</button></section>
 <small id="deviceInfo" role="status"></small></details><details id="speechPanel" open><summary>Speech</summary>
-<p>English uses TinyASR, included with Scribe. Taglish mixes English and Tagalog and asks before it uses the extra model. Whisper large v3 turbo is the quick one. Whisper large v3 is bigger and slower. Live words stay in this box. Other apps receive the finished sentence.</p>
+<p>English uses TinyASR, included with Scribe. Taglish mixes English and Tagalog and asks before downloading the GPU engine and Whisper large v3 turbo model once. Whisper large v3 shows when already on this PC. Live words stay in this box. Other apps receive the finished sentence.</p>
 <label>Model <select id="speechModel"><option value="tinyasr">English · TinyASR</option><option value="taglish">Taglish · Whisper large v3 turbo</option><option value="large">Taglish · Whisper large v3</option></select></label>
 <button id="saveSpeech" type="button" disabled>Save</button>
 <small id="speechNote" role="status"></small>
@@ -166,5 +166,5 @@ main{padding-top:24px}h1{font:500 16px 'Segoe UI';margin-top:16px}#draft{height:
 <section><button id="review">Review</button><button id="deleteRecord">Delete</button></section></div></div></div>
 <div id="confirmRow" hidden><span id="confirmText"></span> <button id="confirmNow">Confirm</button> <button id="back">Cancel</button></div>
 <p id="dbNote" role="status"></p></dialog>
-<script src="app.js"></script><script src="dictionary.js"></script><script src="desktop.js"></script><script src="engine.js"></script><script src="cleanup.js"></script><script src="dashboard.js"></script><script src="capture.js"></script><script src="library.js"></script></html>
+<script src="app.js"></script><script src="dictionary.js"></script><script src="desktop.js"></script><script src="cleanup.js"></script><script src="library.js"></script></html>
 

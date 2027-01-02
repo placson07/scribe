@@ -25,6 +25,9 @@ bridge.session.json
 
 # Build outputs, binaries, and caches
 dist/
+models/
+native/
+*.zip
 **/target/
 *.exe
 *.dll
