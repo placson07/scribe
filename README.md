@@ -23,7 +23,7 @@ Version **1.0.0**. A local Windows dictation app. English uses TinyASR. Taglish 
 
 English TinyASR ships in `stage\runtime\tinyasr` (the DLL and the English pack). Taglish does not. Choosing a Taglish model asks first. Whisper large v3 turbo is 845 MB (`whisper-large-v3-turbo-Q8_0.gguf`) and Whisper large v3 is 1.6 GB (`whisper-large-v3-Q8_0.gguf`). Both stay off this repo. If turbo is missing, Scribe asks once to download it from Hugging Face into the `models` folder next to `scribe.exe` (or `%LOCALAPPDATA%\Scribe\models` if that folder is read-only) and checks its SHA-256. Whisper large v3 never downloads; its option is shown only when the file is already on the PC.
 
-Requires the local Rust toolchain, Windows SDK, the `transcribe.cpp` DLLs for Taglish, and the project Python environment.
+Requires the local Rust toolchain, Windows SDK, the `transcribe.cpp` DLLs for Taglish, and the project Python environment. The portable zip embeds Python; its `python\python312._pth` must list `..\stage` so the worker can import its modules.
 
 ```powershell
 Push-Location stage\app
