@@ -5,6 +5,9 @@ from pathlib import Path
 from time import perf_counter as clock
 from contextlib import ExitStack
 
+WHISPER_MODELS = ('taglish', 'large')
+MODEL_LABELS = {'tinyasr': 'English · TinyASR', 'taglish': 'Taglish · Whisper large v3 turbo', 'large': 'Taglish · Whisper large v3'}
+
 root = Path(r'C:\Users\Administrator\Documents\Codex\2026-12-19\et-s-continue-my-nova-project')
 old = Path(r'C:\Users\Administrator\Documents\Codex\2026-12-19\wja')
 base = old / 'outputs' / 'Nova'
@@ -260,11 +263,13 @@ def score(a, b):
 
 
 def stt_status():
-    if speech_model() == 'taglish':
-        from taglish_engine import info as taglish_info
-        info = taglish_info()
-        active = dict(backend=info['backend'], name='Whisper large v3 turbo', id=None, threads=info['threads'], model='whisper-large-v3-turbo')
-        return dict(mode='taglish', active=active, hardware=engine.hardware_fn(), devices=[], reason='Taglish · Whisper large v3 turbo', engine_error=None, blocked=False, model='Whisper large v3 turbo', calibration=None)
+    chosen = speech_model()
+    if chosen in WHISPER_MODELS:
+        from taglish_engine import info as whisper_info, select as select_whisper
+        select_whisper(chosen)
+        info = whisper_info()
+        active = dict(backend=info['backend'], name=info['name'], id=None, threads=info['threads'], model=info['model'])
+        return dict(mode=chosen, active=active, hardware=engine.hardware_fn(), devices=[], reason=MODEL_LABELS[chosen], engine_error=None, blocked=False, model=info['name'], calibration=None)
     info = asr.info()
     active = None
     if info['ready']:
@@ -283,12 +288,14 @@ def stt_status():
 
 
 def load():
-    if speech_model() == 'taglish':
-        from taglish_engine import prepare, info as taglish_info
+    chosen = speech_model()
+    if chosen in WHISPER_MODELS:
+        from taglish_engine import prepare, info as whisper_info, select as select_whisper
+        select_whisper(chosen)
         prepare()
-        info = taglish_info()
+        info = whisper_info()
         where = 'GPU' if info['backend'] == 'vulkan' else 'CPU'
-        return dict(device='Whisper large v3 turbo', backend=info['backend'], reason='Taglish. Whisper large v3 turbo on ' + where + '.', threads=info['threads'])
+        return dict(device=info['name'], backend=info['backend'], reason='Taglish. ' + info['name'] + ' on ' + where + '.', threads=info['threads'])
     info = asr.prepare()
     return dict(device='TinyASR English', backend='cpu', reason=asr.reason, threads=info['threads'])
 
@@ -698,26 +705,28 @@ def speech_model():
         name = json.loads(path.read_text('utf8')).get('model')
     except (OSError, ValueError):
         return 'tinyasr'
-    return name if name in ('tinyasr', 'taglish') else 'tinyasr'
+    return name if name in ('tinyasr', *WHISPER_MODELS) else 'tinyasr'
 
 def set_speech_model(name):
-    if name not in ('tinyasr', 'taglish'):
+    if name not in ('tinyasr', *WHISPER_MODELS):
         raise ValueError()
     path = profile / 'speech-model.json'
     tmp = path.with_suffix('.tmp')
     tmp.write_text(json.dumps({'model': name}), 'utf8')
     os.replace(tmp, path)
-    return dict(model=name, label='English · TinyASR' if name == 'tinyasr' else 'Taglish · Whisper large v3 turbo')
+    return dict(model=name, label=MODEL_LABELS[name])
 
 def transcribe_pcm(data):
-    if speech_model() == 'taglish':
-        from taglish_engine import decode
+    chosen = speech_model()
+    if chosen in WHISPER_MODELS:
+        from taglish_engine import decode, select as select_whisper
+        select_whisper(chosen)
         return decode(data)
     return asr.decode(data, prepared=True)
 
 def process_take(uid):
     with engine_lock:
-        if speech_model() != 'taglish':
+        if speech_model() not in WHISPER_MODELS:
             try:asr.prepare()
             except EngineError as exc:
                 store.defer_resource(uid,exc.code)
@@ -999,22 +1008,40 @@ def command(cmd):
     if cmd in ('receipt:ready', 'receipt:held'):
         (root / 'work' / 'demo-status.log').write_text(cmd)
         return {}
-    if cmd == 'taglish-offer':
+    if cmd == 'taglish-offer' or cmd.startswith('taglish-offer:'):
         from taglish_engine import offer
-        return offer()
+        offered = cmd.split(':', 1)[1] if ':' in cmd else 'taglish'
+        if offered not in WHISPER_MODELS:
+            raise ValueError()
+        return offer(offered)
     if cmd == 'speech-model':
+        from taglish_engine import weight_path as whisper_path
         name = speech_model()
-        return dict(model=name, label='English · TinyASR' if name == 'tinyasr' else 'Taglish · Whisper large v3 turbo')
+        return dict(model=name, label=MODEL_LABELS[name], available={k: whisper_path(k).is_file() for k in WHISPER_MODELS})
+    if cmd == 'speech-download' or cmd.startswith('speech-download:'):
+        if stream:
+            raise Conflict()
+        from taglish_engine import download
+        offered = cmd.split(':', 1)[1] if ':' in cmd else 'taglish'
+        if offered not in WHISPER_MODELS:
+            raise ValueError()
+        return download(offered)
+    if cmd == 'speech-download-status':
+        from taglish_engine import download_state
+        return download_state()
     if cmd.startswith('speech-model:'):
         if stream:
             raise Conflict()
         chosen_name = cmd.split(':', 1)[1]
-        if chosen_name == 'taglish':
-            from taglish_engine import prepare
+        if chosen_name in WHISPER_MODELS:
+            from taglish_engine import prepare, select as select_whisper
+            select_whisper(chosen_name)
             prepare()
-        else:
+        elif chosen_name == 'tinyasr':
             from taglish_engine import close
             close()
+        else:
+            raise ValueError()
         return set_speech_model(chosen_name)
     if cmd == 'settings':
         return keys.configure()
@@ -1300,7 +1327,13 @@ def command(cmd):
         save_this_take, diagnostic_armed = diagnostic_armed, False
         if save_this_take: diagnostic_last = None
         import sounddevice as sd
-        chosen = controls.selected()
+        mic_fallback = False
+        try:
+            chosen = controls.selected()
+        except OSError:
+            # The saved input is unplugged. Fall back to the Windows default so a take can start.
+            chosen = None
+            mic_fallback = True
         current = store.new()
         if save_this_take: diagnostic_take = current
         write_error = False
@@ -1322,7 +1355,7 @@ def command(cmd):
             stream = _acquire_mic(chosen, sd)
             if not _hot_mic() or not getattr(stream, 'active', False):
                 stream.start()
-            if speech_model() != 'taglish':
+            if speech_model() not in WHISPER_MODELS:
                 asr.begin_live()
                 flush_live()
             keys.tracking = True
@@ -1341,7 +1374,7 @@ def command(cmd):
                 current = None
             wake_mgr.resume()
             raise
-        return dict(recording=True, id=current, diagnostic=diagnostic_take == current)
+        return dict(recording=True, id=current, diagnostic=diagnostic_take == current, micFallback=mic_fallback)
     if cmd == 'finish':
         keys.tracking = False
         keys.close()

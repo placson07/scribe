@@ -267,7 +267,7 @@ class Store:
             if engine and engine.get('model') == 'tinyasr':
                 label = f"TinyASR / {engine.get('pack', 'en')} / en / CPU / {engine.get('threads')} threads"
             elif engine:
-                label = f"Whisper Turbo Q8_0 / transcribe.cpp 0.6.0 / {engine['backend'].upper()} / {engine['name']} / {engine['threads']} threads"
+                label = f"{engine['name']} Q8_0 / transcribe.cpp 0.6.0 / {engine['backend'].upper()} / {engine['name']} / {engine['threads']} threads"
             self._last_unlink_ok = True
             result['text'] = self.commit(
                 uid, gen, raw_text, round(len(data) / 32), label,

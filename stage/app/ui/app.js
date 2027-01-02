@@ -7,7 +7,7 @@ const call=async cmd=>{
 }
 let testFocus=false,localActive=true
 let state='init',epoch=0,token=null,clip=0,abort=false,heldKey=false,diagnosticCurrent=false
-let recordBox=null
+let recordBox=null,micFallback=false
 function pickBox(){
  const idea=$('ideaText'),view=$('view-ideas')
  if(idea&&view&&!view.hidden)return idea
@@ -36,7 +36,8 @@ function show(next,msg){
  if(typeof syncIdeaSave==='function')syncIdeaSave()
  mirrorIdeaStatus()
 }
-function ready(msg='Ready · Microphone standing by'){
+function ready(msg){
+ if(msg===undefined)msg=micFallback?'Ready · Saved mic not found. Using Windows default':'Ready · Microphone standing by'
  recordBox=null
  $('recovery').hidden=true;$('held').textContent='';show('ready',msg)
 }
@@ -193,7 +194,7 @@ async function begin(kind='draft',toggle=true){
  liveBase=typeof token==='object'?{value:token.value,a:token.a,b:token.b}:null
  abort=stopRequested=false
  show('recording','');badge(2)
- try{const started=await call(outside?'external':'start');diagnosticCurrent=!!started.diagnostic;void diagnosticStatus()
+ try{const started=await call(outside?'external':'start');diagnosticCurrent=!!started.diagnostic;micFallback=!!started.micFallback;void diagnosticStatus()
  if(abort)await discard();else if(stopRequested)finish()
  }catch{clearLive();badge(7);try{await call('reset')}catch{}await diagnosticStatus();await recover();if(state==='ready')ready('Could not start. Check the microphone and permissions.')}
  }finally{beginLock=false}

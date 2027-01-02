@@ -31,7 +31,7 @@ function reflectControls(data){
  $('deliveryLabel').textContent=controls.review?'Other apps · Review only':'Other apps · Universal dictation (no extensions)'
  rememberControls()
 }
-let savedControlsForm=null,savedSpeech=null,savedShortcut=null
+let savedControlsForm=null,savedSpeech=null,savedShortcut=null,speechBusy=false
 function controlsChoice(){
  return JSON.stringify(savedMicPayload(savedMicMode))
 }
@@ -55,7 +55,8 @@ function speechDirty(){return !!($('speechModel')&&savedSpeech!==null&&$('speech
 function syncSaveButtons(){
  const idle=['ready','held'].includes(typeof state==='undefined'?'':state)
  $('save').disabled=!idle||paused||!shortcutDirty()
- if($('saveSpeech'))$('saveSpeech').disabled=!idle||!speechDirty()
+ if($('saveSpeech'))$('saveSpeech').disabled=!idle||speechBusy||!speechDirty()
+ if($('speechModel'))$('speechModel').disabled=!idle||speechBusy
  if($('saveControls'))$('saveControls').disabled=!idle||!controlsDirty()
 }
 if($('talkMode'))$('talkMode').onchange=()=>{
@@ -108,35 +109,53 @@ $('refreshDevices').onclick=async()=>{
 }
 $('previewOverlay').onclick=()=>{if(state==='ready')badge(13,form())}
 async function loadSpeech(){
-  try{const x=await call('speech-model');if($('speechModel')){$('speechModel').value=x.model;savedSpeech=x.model};if($('engineName')&&x.label)$('engineName').textContent=x.label;syncSaveButtons()}catch{}
+  try{const x=await call('speech-model');if($('speechModel')){
+    if(x.available&&x.available.large===false){const extra=$('speechModel').querySelector('option[value="large"]');if(extra)extra.remove()}
+    $('speechModel').value=x.model;savedSpeech=x.model};if($('engineName')&&x.label)$('engineName').textContent=x.label;syncSaveButtons()}catch{}
 }
 if($('speechModel'))$('speechModel').onchange=()=>{
  if($('speechNote')&&$('speechNote').textContent==='Saved.')$('speechNote').textContent=''
  syncSaveButtons()
 }
 if($('saveSpeech'))$('saveSpeech').onclick=async()=>{
-  if(!['ready','held'].includes(state)||!speechDirty())return
-  if($('speechModel').value==='taglish'){
-   try{
-    const offer=await call('taglish-offer')
-    if(!offer.present){
-     $('speechModel').value=savedSpeech
-     $('speechNote').textContent=offer.message
-     syncSaveButtons()
-     return
+  if(!['ready','held'].includes(state)||speechBusy||!speechDirty())return
+  const chosen=$('speechModel').value
+  let offer=null
+  if(chosen==='taglish'||chosen==='large'){
+    try{offer=await call('taglish-offer:'+chosen)}
+    catch{$('speechNote').textContent='Could not check the Taglish model.';return}
+    if(!offer.present&&!offer.download){
+      $('speechModel').value=savedSpeech
+      $('speechNote').textContent=offer.message
+      syncSaveButtons();return
     }
     if(!confirm(offer.message)){
-     $('speechModel').value=savedSpeech
-     syncSaveButtons()
-     return
+      $('speechModel').value=savedSpeech
+      syncSaveButtons();return
     }
-   }catch{
-    $('speechNote').textContent='Could not check the Taglish model.'
-    return
-   }
   }
-  try{const x=await call('speech-model:'+$('speechModel').value);savedSpeech=$('speechModel').value;$('speechNote').textContent='Saved.';if($('engineName'))$('engineName').textContent=x.label;syncSaveButtons()}
-  catch{$('speechNote').textContent='Could not save the speech model.'}
+  if(offer&&offer.download){
+    speechBusy=true;syncSaveButtons()
+    let failure=false
+    try{
+      let st=await call('speech-download:'+chosen)
+      while(st.state!=='done'){
+        if(st.state==='error')throw Error(st.error||'download')
+        const got=st.received||0,total=st.total||0
+        $('speechNote').textContent=st.state==='verifying'?'Checking '+offer.name+'…':'Downloading '+offer.name+'… '+Math.round(got/1048576)+' of '+Math.round(total/1048576)+' MB'
+        await new Promise(resolve=>setTimeout(resolve,700))
+        st=await call('speech-download-status')
+      }
+      $('speechNote').textContent='Downloaded. Loading '+offer.name+'…'
+    }catch{
+      failure=true
+      $('speechNote').textContent='Download failed. Check the internet connection and click Save again.'
+    }
+    speechBusy=false;syncSaveButtons()
+    if(failure){$('speechModel').value=savedSpeech;syncSaveButtons();return}
+  }
+  try{$('speechNote').textContent='Loading '+$('speechModel').selectedOptions[0].text+'…';const x=await call('speech-model:'+chosen);savedSpeech=$('speechModel').value;$('speechNote').textContent='Saved.';if($('engineName'))$('engineName').textContent=x.label;syncSaveButtons()}
+  catch{$('speechNote').textContent='Could not save the speech model.';syncSaveButtons()}
 }
 if($('hide'))$('hide').onclick=()=>{localActive=false;return native('hide')}
 let updateReady=null
@@ -166,7 +185,7 @@ $('stay').onclick=()=>$('exitPanel').close()
 function updateDesktop(next,msg){
  const idle=['ready','held'].includes(next)
  for(const key of ['previewOverlay','refreshDevices']){if($(key))$(key).disabled=!idle}
- if($('speechModel'))$('speechModel').disabled=!idle
+ if($('speechModel'))$('speechModel').disabled=!idle||speechBusy
  syncSaveButtons()
  native('tray:'+(paused?'Shortcut paused':next==='recording'?'Listening':next==='ready'?'Ready · '+$('combo').textContent:'Scribe'))
 }
