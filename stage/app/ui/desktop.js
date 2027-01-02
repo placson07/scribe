@@ -1,6 +1,13 @@
 'use strict'
 const native=message=>call('native:'+message)
-let controls={mode:'hold',position:0,size:100,review:false},paused=false,toggleTake=false
+let controls={mode:'hold',position:0,size:100,review:false,theme:'system'},paused=false,toggleTake=false
+let currentTheme='system'
+function applyTheme(mode){
+ currentTheme=['system','light','dark'].includes(mode)?mode:'system'
+ document.documentElement.dataset.theme=currentTheme
+ document.querySelectorAll('#themeToggle button').forEach(b=>b.classList.toggle('active',b.dataset.theme===currentTheme))
+ void native('theme:'+currentTheme).catch(()=>{})
+}
 let badgeQueue=Promise.resolve()
 const badge=(code,opts=controls)=>{
  const command='badge:'+code+','+opts.position+','+opts.size
@@ -29,6 +36,7 @@ function reflectControls(data){
  $('deviceName').textContent=controls.device||'Windows default'
  $('modeLabel').textContent=controls.mode==='hold'?'Push to talk':'Toggle'
  $('deliveryLabel').textContent=controls.review?'Other apps · Review only':'Other apps · Universal dictation'
+ applyTheme(controls.theme||'system')
  rememberControls()
 }
 let savedControlsForm=null,savedSpeech=null,savedShortcut=null,speechBusy=false
@@ -38,10 +46,11 @@ function controlsChoice(){
 function shortcutChoice(){
  return [($('talkMode')||$('mode')).value,$('mods').value,$('key').value,$('doubleKey')?$('doubleKey').value:'17',$('phrase')?$('phrase').value:''].join('|')
 }
-function savedMicPayload(mode){
+function savedMicPayload(mode,theme){
  const chosen=mode!=null?mode:(savedMicMode||'hold')
+ const chosenTheme=theme!=null?theme:(currentTheme||'system')
  return {device:$('device').value,mode:chosen,position:+$('position').value,size:+$('size').value,
-  sounds:$('sounds').checked,review:false,startup:$('startup').checked}
+  sounds:$('sounds').checked,review:false,startup:$('startup').checked,theme:chosenTheme}
 }
 let savedMicMode='hold'
 function rememberControls(){
@@ -170,6 +179,14 @@ function showModule(name){
 if($('moduleNav'))$('moduleNav').addEventListener('click',event=>{
  const btn=event.target.closest('button')
  if(btn&&btn.dataset.view)showModule(btn.dataset.view)
+})
+if($('themeToggle'))$('themeToggle').addEventListener('click',async event=>{
+ const btn=event.target.closest('button[data-theme]')
+ if(!btn||!['ready','held'].includes(state))return
+ const next=btn.dataset.theme
+ if(next===currentTheme)return
+ applyTheme(next)
+ try{reflectControls(await call('controls:'+JSON.stringify(savedMicPayload(savedMicMode,next))))}catch{}
 })
 if($('checkUpdate'))$('checkUpdate').onclick=async()=>{
  if(updateReady){await call('native:open:'+updateReady);return}

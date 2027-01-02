@@ -378,6 +378,15 @@ fn native(app: &tauri::AppHandle, cmd: &str) -> Result<String, String> {
         if rc <= 32 {
             return Err("open".into());
         }
+    } else if let Some(s) = cmd.strip_prefix("theme:") {
+        if let Some(w) = app.get_webview_window("main") {
+            let next = match s {
+                "light" => Some(tauri::Theme::Light),
+                "dark" => Some(tauri::Theme::Dark),
+                _ => None,
+            };
+            let _ = w.set_theme(next);
+        }
     } else if let Some(s) = cmd.strip_prefix("tray:") {
         if let Some(t) = app.tray_by_id("nova") {
             let _ = t.set_tooltip(Some(format!("Scribe • {s}")));

@@ -32,6 +32,12 @@ pub struct ControlsOptions {
     pub wake_enabled: bool,
     #[serde(default = "default_silence")]
     pub wake_silence_sec: i32,
+    #[serde(default = "default_theme")]
+    pub theme: String,
+}
+
+fn default_theme() -> String {
+    "system".to_string()
 }
 
 fn default_mode() -> String {
@@ -57,6 +63,7 @@ impl Default for ControlsOptions {
             review: false,
             wake_enabled: false,
             wake_silence_sec: 3,
+            theme: "system".to_string(),
         }
     }
 }
@@ -77,6 +84,9 @@ impl ControlsOptions {
         }
         if !(2..=10).contains(&self.wake_silence_sec) {
             self.wake_silence_sec = 3;
+        }
+        if !matches!(self.theme.as_str(), "system" | "light" | "dark") {
+            self.theme = "system".to_string();
         }
         // Dropped legacy modes stay forced off.
         self.review = false;
@@ -151,6 +161,11 @@ impl Controls {
             .and_then(Value::as_i64)
             .map(|n| n as i32)
             .unwrap_or(self.options.wake_silence_sec);
+        let theme = obj
+            .get("theme")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .unwrap_or_else(|| self.options.theme.clone());
 
         let fresh = ControlsOptions {
             device,
@@ -161,6 +176,7 @@ impl Controls {
             review: false,
             wake_enabled: false,
             wake_silence_sec,
+            theme,
         }
         .validate()?;
 
@@ -371,10 +387,11 @@ mod tests {
             review: true,
             wake_enabled: true,
             wake_silence_sec: 99,
+            theme: "invalid".into(),
         }
         .validate()
         .unwrap();
-        assert!(!ok.review && !ok.wake_enabled && ok.wake_silence_sec == 3);
+        assert!(!ok.review && !ok.wake_enabled && ok.wake_silence_sec == 3 && ok.theme == "system");
         assert!(ControlsOptions {
             size: 99,
             ..Default::default()
