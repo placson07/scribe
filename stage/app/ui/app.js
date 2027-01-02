@@ -86,7 +86,7 @@ async function discard(){
 }
 async function run(cmd,dest){
  const retryId=pendingId
- const t=now();abort=false;badge(0);show('working','Transcribing…')
+ abort=false;badge(0);show('working','Transcribing…')
  try{
   if(['outside','retry'].includes(cmd)||diagnosticCurrent)cancelBtn.disabled=true
   const result=cmd==='retry'?await db('retry',retryId):await call(cmd)
@@ -101,8 +101,6 @@ async function run(cmd,dest){
    if(box===draft)draftAtInsert=box.value
    try{box.setSelectionRange(liveBase.a+spoken.length,liveBase.a+spoken.length)}catch{}
    liveBase=null
-   const ms=Math.round(now()-t)
-   $('meter').textContent=ms+' ms'
    await refreshEngine()
    if(result.id){await db('ack',result.id);pendingId=null;await refresh()}
    ready();badge(0)
@@ -110,8 +108,6 @@ async function run(cmd,dest){
   }
   if(!testFocus)localActive=await native('window-active')
   if(!deliver(dest,result.text)){await refreshEngine();await hold(result.text,result.id);return}
-  const ms=Math.round(now()-t)
-  $('meter').textContent=ms+' ms'
   await refreshEngine();
   if(result.id){await db('ack',result.id);pendingId=null;await refresh()}
   ready();badge(0)

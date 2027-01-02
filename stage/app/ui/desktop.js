@@ -35,7 +35,7 @@ function reflectControls(data){
  $('deviceInfo').textContent=missing?'Selected input missing. Reconnect it or choose Automatic.':''
  $('deviceName').textContent=controls.device||'Windows default'
  $('modeLabel').textContent=controls.mode==='hold'?'Push to talk':'Toggle'
- $('deliveryLabel').textContent=controls.review?'Other apps · Review only':'Other apps · Universal dictation'
+ $('deliveryLabel').textContent=controls.review?'Review only':'Types into any app'
  applyTheme(controls.theme||'system')
  rememberControls()
 }

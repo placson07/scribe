@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><title>Scribe — Speak, it types</title>
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Scribe - Offline Dictation</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; connect-src ipc: http://ipc.localhost">
 <style>
 :root{
@@ -115,13 +115,16 @@ textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(
 #draft{min-height:176px;flex:1;max-height:320px}
 #view-dictate:has(#talk.live) #draft{border-color:rgba(177,56,43,.45);box-shadow:0 0 0 3px rgba(177,56,43,.08)}
 .actionRow{display:flex;align-items:center;gap:8px;margin:16px 0 12px;flex-wrap:wrap}
-#meter{margin-left:auto;font:400 12px/16px var(--mono);color:var(--ink-3);font-variant-numeric:tabular-nums}
 #status{display:inline-flex;align-items:center;gap:8px;min-height:20px;font:500 13px/20px var(--sans);color:var(--ink-2)}
 #status::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--ink-3);flex-shrink:0;transition:background-color 140ms var(--ease)}
 #view-dictate:has(#talk.live) #status{color:var(--live)}
 #view-dictate:has(#talk.live) #status::before{background:var(--live)}
-.modulePlaceholder{display:flex;flex-direction:column;gap:8px;background:var(--surface);border:1px solid var(--hairline);border-radius:12px;padding:24px;box-shadow:var(--shadow-sm)}
-.modulePlaceholder .soon{display:inline-flex;align-self:flex-start;margin-top:4px;font:400 12px/16px var(--mono);color:var(--ink-3);background:var(--raised);padding:4px 8px;border-radius:6px}
+.modulePlaceholder{display:flex;flex-direction:column;gap:10px;background:var(--surface);border:1px dashed var(--border-strong);border-radius:12px;padding:24px;box-shadow:var(--shadow-sm)}
+.modulePlaceholder .placeholderHead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.modulePlaceholder .soon{display:inline-flex;align-items:center;gap:6px;font:600 12px/16px var(--sans);color:var(--warn-ink);background:var(--warn-bg);border:1px solid rgba(138,69,20,.22);padding:4px 10px;border-radius:999px}
+.modulePlaceholder .soon::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--warn-ink)}
+.modulePlaceholder .placeholderNotice{color:var(--ink);font-weight:500}
+.modulePlaceholder .placeholderDetail{color:var(--ink-2);font-size:13px;line-height:20px}
 #view-settings{display:flex;flex-direction:column;gap:12px}
 details{margin:0;background:var(--surface);border:1px solid var(--hairline);border-radius:12px;padding:16px 20px;box-shadow:var(--shadow-sm)}
 summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;font:500 15px/20px var(--sans);color:var(--ink);user-select:none}
@@ -183,7 +186,7 @@ dialog header{margin-bottom:16px;padding-bottom:12px}
 </style>
 <main>
 <header>
-<nav id="moduleNav" aria-label="Modules"><button type="button" class="active" data-view="dictate">Dictate</button><button type="button" data-view="ideas">Ideas</button><button type="button" data-view="insights">Insights</button><button type="button" data-view="settings">Settings</button></nav>
+<nav id="moduleNav" aria-label="Modules"><button type="button" class="active" data-view="dictate">Dictate</button><button type="button" data-view="ideas">Notes</button><button type="button" data-view="insights">Insights</button><button type="button" data-view="settings">Settings</button></nav>
 <div id="system"><span id="appVersion">v2.0.0</span><button id="checkUpdate" type="button">Update</button></div>
 </header>
 <p id="updateNote" role="status"></p>
@@ -192,11 +195,11 @@ dialog header{margin-bottom:16px;padding-bottom:12px}
 <div id="micline" hidden><small id="modeLabel" hidden>Push to talk</small><small id="deviceName" hidden>Windows default</small><small id="engineName" hidden>Preparing engine</small><small id="cleanupTag" hidden>Balanced · Natural</small></div>
 <div id="cleanupAlert" hidden role="alert"></div>
 <textarea id="draft" aria-label="Local draft" placeholder="Speak or type here" spellcheck="false" autofocus></textarea>
-<div class="actionRow"><button id="talk" disabled>Record</button><button id="sample" hidden disabled>Try saved clip</button><button id="cancel" disabled>Cancel</button><span id="meter"></span></div>
+<div class="actionRow"><button id="talk" disabled>Record</button><button id="sample" hidden disabled>Try saved clip</button><button id="cancel" disabled>Cancel</button></div>
 <div id="status" role="status">Checking speech engine…</div>
 </div>
-<div id="view-ideas" class="modulePlaceholder" hidden><h2>Ideas</h2><p>Capture quick tasks, notes, and voice memos without leaving your keyboard.</p><span class="soon">Planned</span></div>
-<div id="view-insights" class="modulePlaceholder" hidden><h2>Insights</h2><p>Daily word counts, speaking speed, and which apps you dictate into most.</p><span class="soon">Planned</span></div>
+<div id="view-ideas" class="modulePlaceholder" hidden><div class="placeholderHead"><h2>Notes</h2><span class="soon">In development</span></div><p class="placeholderNotice">Not available yet. This screen is still being built.</p><p class="placeholderDetail">Coming in a future update: capture quick tasks and dictated notes right inside Scribe.</p></div>
+<div id="view-insights" class="modulePlaceholder" hidden><div class="placeholderHead"><h2>Insights</h2><span class="soon">In development</span></div><p class="placeholderNotice">Not available yet. This screen is still being built.</p><p class="placeholderDetail">Coming in a future update: daily word counts, speaking speed, and which apps you dictate into most.</p></div>
 <div id="recovery" hidden><p id="held"></p><button id="retry">Retry audio</button> <button id="resolved">Mark complete</button> <button id="later">Keep for later</button> <button id="discard">Discard pending item</button></div>
 <section hidden><button id="library">History</button><small id="privacy"></small></section>
 <details id="capturePanel" hidden><summary>Ideas &amp; Notes</summary><span id="captureCount">0 open</span><input type="checkbox" id="wakeEnabled"><span id="wakeState" data-state="off">Off</span><select id="wakeSilence"><option value="3" selected>3 s</option></select><button id="wakeCancel" hidden>Cancel</button><small id="wakeInfo"></small><input id="captureQuickInput"><button id="captureAdd">Save</button><div id="captureFilters"></div><div id="captureRows"></div><div id="captureDetail" hidden><input id="captureEditTitle"><select id="captureEditIntent"><option value="inbox">Inbox</option></select><textarea id="captureEditBody"></textarea><small id="captureOriginal"></small><button id="captureSaveEdit">Save</button><button id="captureCloseDetail">Close</button></div></details>
@@ -241,7 +244,7 @@ dialog header{margin-bottom:16px;padding-bottom:12px}
 <small id="feedback" role="status"></small>
 </details>
 </div>
-<footer><span>Audio and words stay on this PC</span><span id="deliveryLabel">Other apps · Universal dictation</span></footer>
+<footer><span>100% offline · No recordings saved</span><span id="deliveryLabel">Types into any app</span></footer>
 </main>
 <dialog id="exitPanel"><h2>Quit Scribe?</h2><p>The current draft will be cleared.</p><section><button id="stay">Keep open</button><button id="leave">Discard draft and quit</button></section></dialog>
 <dialog id="panel" aria-label="History and recovery"><header><h2>History &amp; recovery</h2><button id="closePanel">Close</button></header>
