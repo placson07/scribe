@@ -665,7 +665,10 @@ mod tests {
     #[test]
     fn focus_guard_smoke_runs_without_deadlock() {
         let (safe, reason) = check_focus_safe();
-        println!("UIA focus guard smoke: safe={safe} reason={reason}");
+        let hwnd = unsafe { GetForegroundWindow() };
+        let raw_info = window_info(hwnd);
+        let captured = capture_target(true);
+        println!("UIA focus guard smoke: safe={safe} reason={reason} fg={raw_info:?} captured={captured:?}");
         assert!(!reason.is_empty());
     }
 }

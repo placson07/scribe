@@ -1,8 +1,10 @@
+use crate::paths::debug_log;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, SampleFormat, Stream, StreamConfig};
 use std::collections::{HashSet, VecDeque};
 use std::fs::File;
 use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Instant;
@@ -195,26 +197,38 @@ fn resolve_device(saved_name: &str) -> Result<(Device, bool), String> {
 
 struct SharedState {
     epoch: Instant,
+    profile_dir: Mutex<Option<PathBuf>>,
     capturing: AtomicBool,
     stream_error: AtomicBool,
     write_error: AtomicBool,
     peak: AtomicU8,
+    bytes_written: AtomicU64,
     last_frame_ms: AtomicU64,
     ring: Mutex<VecDeque<u8>>,
     tx: Mutex<Option<mpsc::Sender<Vec<u8>>>>,
 }
 
 impl SharedState {
-    fn new() -> Self {
+    fn new(profile_dir: Option<PathBuf>) -> Self {
         Self {
             epoch: Instant::now(),
+            profile_dir: Mutex::new(profile_dir),
             capturing: AtomicBool::new(false),
             stream_error: AtomicBool::new(false),
             write_error: AtomicBool::new(false),
             peak: AtomicU8::new(0),
+            bytes_written: AtomicU64::new(0),
             last_frame_ms: AtomicU64::new(0),
             ring: Mutex::new(VecDeque::with_capacity(RING_MAX_BYTES)),
             tx: Mutex::new(None),
+        }
+    }
+
+    fn log(&self, msg: &str) {
+        if let Ok(g) = self.profile_dir.lock() {
+            if let Some(ref p) = *g {
+                debug_log(p, msg);
+            }
         }
     }
 
@@ -330,15 +344,23 @@ fn build_and_play_stream(
 
     let default_cfg = device
         .default_input_config()
-        .map_err(|e| format!("default_input_config: {e}"))?;
+        .map_err(|e| {
+            let msg = format!("default_input_config({dev_name}): {e}");
+            shared.log(&format!("mic error: {msg}"));
+            msg
+        })?;
     let channels = default_cfg.channels().max(1) as usize;
     let sample_rate = default_cfg.sample_rate().0;
     let config: StreamConfig = default_cfg.config();
     let sample_format = default_cfg.sample_format();
+    shared.log(&format!(
+        "mic open: requested='{saved_device}' resolved='{dev_name}' fallback={fallback} sr={sample_rate} ch={channels} fmt={sample_format:?}"
+    ));
 
     let shared_err = shared.clone();
-    let err_fn = move |_err: cpal::StreamError| {
+    let err_fn = move |err: cpal::StreamError| {
         shared_err.stream_error.store(true, Ordering::Relaxed);
+        shared_err.log(&format!("mic stream error: {err}"));
     };
 
     let stream = match sample_format {
@@ -408,9 +430,17 @@ fn build_and_play_stream(
         }
         other => return Err(format!("unsupported mic format: {other:?}")),
     }
-    .map_err(|e| format!("build_input_stream: {e}"))?;
+    .map_err(|e| {
+        let msg = format!("build_input_stream({dev_name}): {e}");
+        shared.log(&format!("mic error: {msg}"));
+        msg
+    })?;
 
-    stream.play().map_err(|e| format!("stream.play: {e}"))?;
+    stream.play().map_err(|e| {
+        let msg = format!("stream.play({dev_name}): {e}");
+        shared.log(&format!("mic error: {msg}"));
+        msg
+    })?;
     shared
         .last_frame_ms
         .store(shared.now_ms(), Ordering::Relaxed);
@@ -429,7 +459,11 @@ pub struct AudioEngine {
 
 impl AudioEngine {
     pub fn new() -> Self {
-        let shared = Arc::new(SharedState::new());
+        Self::with_log_dir(None)
+    }
+
+    pub fn with_log_dir(profile_dir: Option<&Path>) -> Self {
+        let shared = Arc::new(SharedState::new(profile_dir.map(Path::to_path_buf)));
         let shared_thread = shared.clone();
         let (cmd_tx, cmd_rx) = mpsc::channel::<AudioCmd>();
         let owner_join = std::thread::spawn(move || {
@@ -448,7 +482,7 @@ impl AudioEngine {
                             {
                                 return Ok(fallback);
                             }
-                            held_stream = None;
+                            drop(held_stream.take());
                             held_device_name = None;
                             let (stream, name, fb) =
                                 build_and_play_stream(&saved_device, &shared_thread)?;
@@ -459,11 +493,11 @@ impl AudioEngine {
                         let _ = reply.send(res);
                     }
                     AudioCmd::Close => {
-                        held_stream = None;
+                        drop(held_stream.take());
                         held_device_name = None;
                     }
                     AudioCmd::Shutdown => {
-                        held_stream = None;
+                        drop(held_stream.take());
                         break;
                     }
                 }
@@ -518,6 +552,7 @@ impl AudioEngine {
         self.out_file = Some(pcm_file);
         self.shared.write_error.store(false, Ordering::Relaxed);
         self.shared.peak.store(0, Ordering::Relaxed);
+        self.shared.bytes_written.store(0, Ordering::Relaxed);
         self.shared
             .last_frame_ms
             .store(self.shared.now_ms(), Ordering::Relaxed);
@@ -538,6 +573,10 @@ impl AudioEngine {
             if let Some(ref mut f) = self.out_file {
                 if f.write_all(&combined).is_err() {
                     self.shared.write_error.store(true, Ordering::Relaxed);
+                } else {
+                    self.shared
+                        .bytes_written
+                        .fetch_add(combined.len() as u64, Ordering::Relaxed);
                 }
             }
         }
@@ -545,6 +584,10 @@ impl AudioEngine {
     }
 
     pub fn stop_take(&mut self) {
+        let was_active = self.active;
+        let peak = self.shared.peak.load(Ordering::Relaxed);
+        let lost = self.is_lost();
+        let stream_err = self.shared.stream_error.load(Ordering::Relaxed);
         self.shared.capturing.store(false, Ordering::Release);
         self.drain_to_file();
         *self.shared.tx.lock().unwrap() = None;
@@ -553,6 +596,13 @@ impl AudioEngine {
         if let Some(mut f) = self.out_file.take() {
             let _ = f.flush();
             let _ = f.sync_all();
+        }
+        if was_active {
+            let bytes = self.shared.bytes_written.load(Ordering::Relaxed);
+            let werr = self.shared.write_error.load(Ordering::Relaxed);
+            self.shared.log(&format!(
+                "mic stop: bytes={bytes} peak={peak} lost={lost} stream_err={stream_err} write_err={werr}"
+            ));
         }
         self.active = false;
         self.feed.reset();
@@ -613,5 +663,56 @@ mod tests {
             loud.extend_from_slice(&1000i16.to_le_bytes());
         }
         assert!(feed.next_chunk(&loud, false).is_some());
+    }
+
+    #[test]
+    fn live_diag_cpal_rapoo_and_default() {
+        let devs = list_input_devices();
+        println!("AUDIO devices ({}): {devs:?}", devs.len());
+        let tmp_dir = std::env::temp_dir().join(format!("scribe-audio-diag-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&tmp_dir);
+
+        for target in ["Microphone (rapoo camera)", ""] {
+            let label = if target.is_empty() { "<default>" } else { target };
+            match resolve_device(target) {
+                Ok((dev, fb)) => {
+                    let name = dev.name().unwrap_or_default();
+                    let cfg = dev.default_input_config().map(|c| {
+                        format!("sr={} ch={} fmt={:?}", c.sample_rate().0, c.channels(), c.sample_format())
+                    });
+                    println!("AUDIO resolve '{label}' -> name='{name}' fallback={fb} cfg={cfg:?}");
+                }
+                Err(e) => println!("AUDIO resolve '{label}' ERR: {e}"),
+            }
+
+            let pcm_path = tmp_dir.join(if target.is_empty() { "default.pcm" } else { "rapoo.pcm" });
+            let f = std::fs::File::create(&pcm_path).unwrap();
+            let mut eng = AudioEngine::new();
+            match eng.start_take(target, f) {
+                Ok(fb) => {
+                    let mut total_bytes = 0usize;
+                    let mut max_peak = 0u8;
+                    for _ in 0..24 {
+                        std::thread::sleep(std::time::Duration::from_millis(25));
+                        total_bytes += eng.drain_to_file().len();
+                        max_peak = max_peak.max(eng.peak());
+                    }
+                    let lost = eng.is_lost();
+                    let werr = eng.write_error();
+                    let serr = eng.shared.stream_error.load(Ordering::Relaxed);
+                    eng.stop_take();
+                    let raw = std::fs::read(&pcm_path).unwrap_or_default();
+                    let rms = pcm_rms(&raw);
+                    println!(
+                        "AUDIO capture '{label}': fb={fb} drained={total_bytes} file_bytes={} peak={max_peak} rms={rms:.2} lost={lost} stream_err={serr} write_err={werr}",
+                        raw.len()
+                    );
+                }
+                Err(e) => {
+                    println!("AUDIO start_take '{label}' ERR: {e}");
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 }

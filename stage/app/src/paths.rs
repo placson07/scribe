@@ -1,10 +1,47 @@
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+const DEBUG_LOG_MAX_BYTES: u64 = 200 * 1024;
 const WJA_BASE: &str = r"C:\Users\Administrator\Documents\Codex\2026-12-19\wja\outputs\Nova";
+
+static DEBUG_LOG_LOCK: Mutex<()> = Mutex::new(());
+
+/// Appends a non-transcript lifecycle event to `<profile>/scribe-debug.log` (capped at 200 KB).
+pub fn debug_log(profile_dir: &Path, msg: &str) {
+    let _guard = match DEBUG_LOG_LOCK.lock() {
+        Ok(g) => g,
+        Err(e) => e.into_inner(),
+    };
+    let path = profile_dir.join("scribe-debug.log");
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| format!("{}.{:03}", d.as_secs(), d.subsec_millis()))
+        .unwrap_or_else(|_| "0.000".to_string());
+    let truncate = fs::metadata(&path)
+        .map(|m| m.len() > DEBUG_LOG_MAX_BYTES)
+        .unwrap_or(false);
+    let open_res = if truncate {
+        OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(&path)
+    } else {
+        OpenOptions::new().create(true).append(true).open(&path)
+    };
+    if let Ok(mut f) = open_res {
+        if truncate {
+            let _ = writeln!(f, "[{ts}] log rotated (>200KB)");
+        }
+        let clean = msg.replace(['\r', '\n'], " ");
+        let _ = writeln!(f, "[{ts}] {clean}");
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct AppPaths {

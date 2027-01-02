@@ -170,6 +170,15 @@ fn main() {
         std::env::set_var("NOVA_EXE", exe);
     }
 
+    paths::debug_log(
+        &app_paths.profile_dir,
+        &format!(
+            "startup: v2.0.0 pid={} is_test={is_test} portable={} profile={}",
+            std::process::id(),
+            app_paths.portable,
+            app_paths.profile_name
+        ),
+    );
     let runtime = match AppRuntime::new(app_paths) {
         Ok(r) => Arc::new(r),
         Err(e) => {

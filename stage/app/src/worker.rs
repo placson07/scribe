@@ -3,7 +3,7 @@ use crate::cleanup::{clean, CleanupConfig};
 use crate::controls::Controls;
 use crate::dictionary::Dictionary;
 use crate::hotkeys::HotkeyController;
-use crate::paths::{atomic_write_bytes, AppPaths};
+use crate::paths::{atomic_write_bytes, debug_log, AppPaths};
 use crate::storage::Store;
 use crate::taglish::{self, DownloadState, TaglishEngine};
 use crate::tinyasr::TinyAsr;
@@ -12,9 +12,12 @@ use crate::update;
 use serde_json::{json, Value};
 use std::fs::{self, OpenOptions};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
+use windows::Win32::System::Threading::WaitForSingleObject;
 
 fn model_label(name: &str) -> &'static str {
     match name {
@@ -39,20 +42,34 @@ pub struct AppRuntime {
     pub paths: AppPaths,
     pub dl_state: Arc<Mutex<DownloadState>>,
     pub worker: Mutex<Worker>,
+    wake_event: usize,
+    recording: AtomicBool,
 }
 
 impl AppRuntime {
     pub fn new(paths: AppPaths) -> Result<Self, String> {
         let worker = Worker::new(paths.clone())?;
+        let wake_event = worker.keys.wake_event();
         Ok(Self {
             paths,
             dl_state: Arc::new(Mutex::new(DownloadState::default())),
             worker: Mutex::new(worker),
+            wake_event,
+            recording: AtomicBool::new(false),
         })
     }
 
     pub fn dispatch(&self, cmd: &str) -> Result<String, String> {
         let t0 = Instant::now();
+        // Wait for a hotkey signal (max 250 ms) while idle instead of burning CPU polling.
+        if (cmd == "poll" || cmd == "draft-poll")
+            && !self.recording.load(Ordering::Acquire)
+            && self.wake_event != 0
+        {
+            unsafe {
+                let _ = WaitForSingleObject(HANDLE(self.wake_event as *mut _), 250);
+            }
+        }
         // Fast lock-free paths that must never stall behind model loading or decoding.
         if cmd == "speech-download-status" {
             let mut val = self.dl_state.lock().unwrap().to_json();
@@ -78,6 +95,11 @@ impl AppRuntime {
             Ok(v) => v,
             Err(e) => json!({ "error": e }),
         };
+        let is_active = worker.audio.active;
+        let was_active = self.recording.swap(is_active, Ordering::Release);
+        if was_active != is_active {
+            worker.keys.signal_wake();
+        }
         if let Some(obj) = val.as_object_mut() {
             obj.insert("workerMs".to_string(), json!(t0.elapsed().as_millis() as u64));
         }
@@ -109,10 +131,10 @@ impl Worker {
         let controls = Controls::open(&paths.profile_dir);
         let double_mode = controls.options.is_double_mode();
         let keys = HotkeyController::new(&paths.profile_dir, double_mode);
-        let audio = AudioEngine::new();
+        let audio = AudioEngine::with_log_dir(Some(&paths.profile_dir));
         let asr = TinyAsr::new();
         let taglish = TaglishEngine::new();
-        Ok(Self {
+        let w = Self {
             paths,
             store,
             lexicon,
@@ -126,7 +148,22 @@ impl Worker {
             universal_target: None,
             universal_target_record: None,
             last_sweep: Instant::now(),
-        })
+        };
+        let model = w.speech_model();
+        debug_log(
+            &w.paths.profile_dir,
+            &format!(
+                "worker init: pid={} portable={} profile={} model={model} mode={} device='{}' native={} tinyasr={}",
+                std::process::id(),
+                w.paths.portable,
+                w.paths.profile_name,
+                w.controls.options.mode,
+                w.controls.options.device,
+                w.paths.find_native_dir().is_some(),
+                w.paths.find_tinyasr_dir().is_some(),
+            ),
+        );
+        Ok(w)
     }
 
     fn speech_model_path(&self) -> PathBuf {
@@ -227,14 +264,29 @@ impl Worker {
     }
 
     fn load_engine(&mut self) -> Result<Value, String> {
+        let t0 = Instant::now();
         let chosen = self.speech_model();
+        debug_log(&self.paths.profile_dir, &format!("load start: model={chosen}"));
         if is_whisper_model(&chosen) {
-            self.taglish.select(&chosen)?;
-            self.taglish.prepare(&self.paths)?;
+            self.taglish.select(&chosen).map_err(|e| {
+                debug_log(&self.paths.profile_dir, &format!("load err: model={chosen} err={e}"));
+                e
+            })?;
+            self.taglish.prepare(&self.paths).map_err(|e| {
+                debug_log(&self.paths.profile_dir, &format!("load err: model={chosen} err={e}"));
+                e
+            })?;
             let info = self.taglish.info();
             let backend = info["backend"].as_str().unwrap_or("cpu");
             let name = info["name"].as_str().unwrap_or("Whisper");
             let where_label = if backend == "vulkan" { "GPU" } else { "CPU" };
+            debug_log(
+                &self.paths.profile_dir,
+                &format!(
+                    "load ok: model={chosen} backend={backend} name='{name}' ms={}",
+                    t0.elapsed().as_millis()
+                ),
+            );
             return Ok(json!({
                 "device": name,
                 "backend": backend,
@@ -242,7 +294,14 @@ impl Worker {
                 "threads": info["threads"],
             }));
         }
-        self.asr.prepare(&self.paths)?;
+        self.asr.prepare(&self.paths).map_err(|e| {
+            debug_log(&self.paths.profile_dir, &format!("load err: model={chosen} err={e}"));
+            e
+        })?;
+        debug_log(
+            &self.paths.profile_dir,
+            &format!("load ok: model=tinyasr backend=cpu ms={}", t0.elapsed().as_millis()),
+        );
         Ok(json!({
             "device": "TinyASR English",
             "backend": "cpu",
@@ -338,8 +397,9 @@ impl Worker {
         }
         self.keys.manual_start();
         let chosen_dev = self.controls.options.device.clone();
-        let model_name = if is_whisper_model(&self.speech_model()) {
-            model_label(&self.speech_model())
+        let chosen_model = self.speech_model();
+        let model_name = if is_whisper_model(&chosen_model) {
+            model_label(&chosen_model)
         } else {
             "TinyASR English"
         };
@@ -351,7 +411,9 @@ impl Worker {
             .open(&pcm_path)
             .map_err(|e| {
                 let _ = self.store.delete_record(&uid);
-                format!("create pcm: {e}")
+                let msg = format!("create pcm: {e}");
+                debug_log(&self.paths.profile_dir, &format!("start err: {msg}"));
+                msg
             })?;
 
         self.current = Some(uid.clone());
@@ -360,6 +422,10 @@ impl Worker {
         let mic_fallback = match self.audio.start_take(&chosen_dev, pcm_file) {
             Ok(fb) => fb,
             Err(e) => {
+                debug_log(
+                    &self.paths.profile_dir,
+                    &format!("start err: device='{chosen_dev}' err={e}"),
+                );
                 self.cancel_target();
                 self.keys.flush();
                 self.audio.stop_take();
@@ -370,12 +436,16 @@ impl Worker {
             }
         };
 
-        if !is_whisper_model(&self.speech_model()) {
+        if !is_whisper_model(&chosen_model) {
             let _ = self.asr.begin_live(&self.paths);
             let _ = self.flush_live();
         }
         self.keys.set_tracking(true);
         self.controls.play_sound(true);
+        debug_log(
+            &self.paths.profile_dir,
+            &format!("start ok: id={uid} model={chosen_model} device='{chosen_dev}' fallback={mic_fallback}"),
+        );
         Ok(json!({
             "recording": true,
             "id": uid,
@@ -391,6 +461,7 @@ impl Worker {
         self.audio.stop_take();
         self.controls.play_sound(false);
 
+        let t0 = Instant::now();
         let write_err = self.audio.write_error();
         let uid = self.current.clone().ok_or_else(|| "Conflict".to_string())?;
         self.store.queue(&uid)?;
@@ -398,15 +469,36 @@ impl Worker {
             if let Ok(gen) = self.store.claim(&uid) {
                 self.store.fail(&uid, gen, "Incomplete recording");
             }
+            debug_log(&self.paths.profile_dir, &format!("finish err: id={uid} write_err=true"));
             return Err("Incomplete recording".into());
         }
-        self.process_take(&uid)
+        let res = self.process_take(&uid);
+        match &res {
+            Ok(v) => {
+                let chars = v.get("text").and_then(Value::as_str).map(|s| s.chars().count()).unwrap_or(0);
+                debug_log(
+                    &self.paths.profile_dir,
+                    &format!("finish ok: id={uid} chars={chars} ms={}", t0.elapsed().as_millis()),
+                );
+            }
+            Err(e) => {
+                debug_log(
+                    &self.paths.profile_dir,
+                    &format!("finish err: id={uid} ms={} err={e}", t0.elapsed().as_millis()),
+                );
+            }
+        }
+        res
     }
 
     fn command(&mut self, cmd: &str) -> Result<Value, String> {
-        self.paths.validate_profile_paths()?;
+        let is_poll = cmd == "poll" || cmd == "draft-poll";
+        if !is_poll {
+            self.paths.validate_profile_paths()?;
+        }
 
         if self.last_sweep.elapsed().as_secs() > 60 && !self.audio.active {
+            self.paths.validate_profile_paths()?;
             self.store.sweep();
             self.last_sweep = Instant::now();
         }
@@ -442,6 +534,17 @@ impl Worker {
             self.audio.close_held();
             self.controls.save(&payload)?;
             self.keys.set_talk_mode(self.controls.options.is_double_mode());
+            debug_log(
+                &self.paths.profile_dir,
+                &format!(
+                    "controls saved: mode={} device='{}' pos={} size={} sounds={}",
+                    self.controls.options.mode,
+                    self.controls.options.device,
+                    self.controls.options.position,
+                    self.controls.options.size,
+                    self.controls.options.sounds,
+                ),
+            );
             return Ok(self.controls.to_json(list_input_devices()));
         }
 
@@ -523,7 +626,17 @@ impl Worker {
             return self.keys.pause(cmd == "pause");
         }
         if cmd == "settings" {
-            return self.keys.configure(None);
+            let res = self.keys.configure(None)?;
+            debug_log(
+                &self.paths.profile_dir,
+                &format!(
+                    "settings: mode={} conflict={} hook_error={}",
+                    self.controls.options.mode,
+                    res.get("conflict").and_then(Value::as_bool).unwrap_or(false),
+                    res.get("hook_error").and_then(Value::as_bool).unwrap_or(false),
+                ),
+            );
+            return Ok(res);
         }
         if let Some(raw) = cmd.strip_prefix("save:") {
             if self.keys.paused {
@@ -534,9 +647,10 @@ impl Worker {
         }
 
         if cmd == "poll" || cmd == "draft-poll" {
-            std::thread::sleep(std::time::Duration::from_millis(1));
             if self.audio.active && (self.audio.is_lost() || self.audio.write_error()) {
                 let uid = self.current.clone();
+                let lost = self.audio.is_lost();
+                let werr = self.audio.write_error();
                 self.audio.stop_take();
                 self.asr.end_live();
                 self.keys.set_tracking(false);
@@ -545,15 +659,20 @@ impl Worker {
                 if let Some(ref id) = uid {
                     self.store.fail_recording(id, "Mic interrupted · Audio may be incomplete");
                 }
+                debug_log(
+                    &self.paths.profile_dir,
+                    &format!("poll lost: lost={lost} write_err={werr}"),
+                );
                 return Ok(json!({
                     "event": "lost",
                     "reason": "Mic interrupted · Audio may be incomplete",
                     "level": 0,
                 }));
             }
-            self.keys.set_talk_mode(self.controls.options.is_double_mode());
+            let is_double = self.controls.options.is_double_mode();
+            self.keys.set_talk_mode(is_double);
             let (event, trailing) = if self.keys.has_binding() || self.keys.paused || self.keys.is_tracking() {
-                self.keys.poll(cmd == "draft-poll", self.controls.options.is_double_mode())
+                self.keys.poll(cmd == "draft-poll", is_double)
             } else {
                 ("unbound", false)
             };
@@ -570,18 +689,41 @@ impl Worker {
                 }
                 self.cancel_target();
                 self.keys.flush();
+                debug_log(&self.paths.profile_dir, "poll event: lost (shortcut)");
             } else if event == "cancel" {
                 self.cancel_target();
+                debug_log(&self.paths.profile_dir, "poll event: cancel");
             } else if matches!(event, "press" | "double")
                 && !self.keys.is_tracking()
                 && !self.audio.active
                 && cmd != "draft-poll"
             {
                 if let Some(ut) = capture_target(true) {
+                    debug_log(
+                        &self.paths.profile_dir,
+                        &format!(
+                            "poll event: {event} cmd={cmd} external=true target_exe='{}' target_cls='{}'",
+                            ut.exe_name, ut.class_name
+                        ),
+                    );
                     self.universal_target = Some(ut);
                     self.universal_target_record = None;
                     external = true;
+                } else {
+                    debug_log(
+                        &self.paths.profile_dir,
+                        &format!("poll event: {event} cmd={cmd} external=false"),
+                    );
                 }
+            } else if !event.is_empty() && event != "unbound" {
+                debug_log(
+                    &self.paths.profile_dir,
+                    &format!(
+                        "poll event: {event} cmd={cmd} tracking={} active={}",
+                        self.keys.is_tracking(),
+                        self.audio.active
+                    ),
+                );
             }
             let live = if self.audio.active {
                 self.flush_live()
@@ -639,6 +781,13 @@ impl Worker {
             }
             let text = result.get("text").and_then(Value::as_str).unwrap_or("").to_string();
             let (state, reason) = deliver_universal(&mut self.store, &target, &rid, &text);
+            debug_log(
+                &self.paths.profile_dir,
+                &format!(
+                    "outside deliver: target_exe='{}' state={state} reason={reason}",
+                    target.exe_name
+                ),
+            );
             result["delivery_state"] = Value::String(state.clone());
             result["delivery_reason"] = Value::String(reason);
             if state == "delivered" {
@@ -651,6 +800,7 @@ impl Worker {
             return Ok(result);
         }
         if cmd == "discard" {
+            debug_log(&self.paths.profile_dir, "discard");
             self.cancel_target();
             self.keys.set_tracking(false);
             self.keys.flush();

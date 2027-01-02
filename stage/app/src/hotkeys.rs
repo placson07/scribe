@@ -1,16 +1,17 @@
-use crate::paths::atomic_write_bytes;
+use crate::paths::{atomic_write_bytes, debug_log};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HANDLE, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemInformation::GetTickCount;
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::Threading::{CreateEventW, GetCurrentThreadId, SetEvent};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_NOREPEAT,
 };
@@ -363,16 +364,38 @@ struct SharedHook {
     special: Mutex<ShortcutState>,
     dbl: Mutex<DoubleState>,
     binding: Mutex<Option<Binding>>,
-    talk_mode_double: Mutex<bool>,
-    tracking: Mutex<bool>,
-    hook_enabled: Mutex<bool>,
-    hook_armed: Mutex<bool>,
-    hook_down: Mutex<bool>,
+    has_binding: AtomicBool,
+    binding_mods: AtomicU32,
+    binding_key: AtomicU32,
+    talk_mode_double: AtomicBool,
+    tracking: AtomicBool,
+    hook_enabled: AtomicBool,
+    hook_armed: AtomicBool,
+    hook_down: AtomicBool,
+    hook_handle: AtomicIsize,
+    wake_event: usize,
     hotkey_events: Mutex<VecDeque<u32>>,
     hotkey_id: Mutex<i32>,
 }
 
+fn signal_wake(ev: usize) {
+    if ev != 0 {
+        unsafe {
+            let _ = SetEvent(HANDLE(ev as *mut _));
+        }
+    }
+}
+
 static GLOBAL_HOOK: OnceLock<Arc<SharedHook>> = OnceLock::new();
+#[cfg(test)]
+static TEST_ALLOW_INJECTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+#[cfg(test)]
+static TEST_HOOK_CALLS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+#[cfg(test)]
+static TEST_CTRL_EVENTS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
 
 fn key_down_async(vk: u32) -> bool {
     unsafe { (GetAsyncKeyState(vk as i32) as u16 & 0x8000) != 0 }
@@ -400,6 +423,10 @@ fn chord_held(b: &Binding) -> bool {
 }
 
 unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    let hhook = GLOBAL_HOOK
+        .get()
+        .map(|s| HHOOK(s.hook_handle.load(Ordering::Relaxed) as *mut _))
+        .unwrap_or_default();
     if code >= 0 {
         let msg = wparam.0 as u32;
         if matches!(msg, WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP) {
@@ -423,10 +450,10 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
                     }
                 }
 
-                let binding_opt = shared.binding.lock().ok().and_then(|g| g.clone());
-                let special_mode = binding_opt
-                    .as_ref()
-                    .is_some_and(|b| is_special(b.mods, b.key));
+                let has_binding = shared.has_binding.load(Ordering::Relaxed);
+                let b_mods = shared.binding_mods.load(Ordering::Relaxed);
+                let b_key = shared.binding_key.load(Ordering::Relaxed);
+                let special_mode = has_binding && is_special(b_mods, b_key);
                 if special_mode {
                     let bit = mod_bit(vk);
                     if bit != 0 && bit != 4 {
@@ -438,61 +465,63 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
                     }
                 }
 
-                let injected = (kb.flags.0 & LLKHF_INJECTED) != 0;
-                let is_double = shared.talk_mode_double.lock().map(|g| *g).unwrap_or(false);
-                let tracking = shared.tracking.lock().map(|g| *g).unwrap_or(false);
+                let mut injected = (kb.flags.0 & LLKHF_INJECTED) != 0;
+                #[cfg(test)]
+                {
+                    TEST_HOOK_CALLS.fetch_add(1, Ordering::Relaxed);
+                    if matches!(vk, 17 | 162 | 163) {
+                        TEST_CTRL_EVENTS.fetch_add(1, Ordering::Relaxed);
+                    }
+                    if TEST_ALLOW_INJECTED.load(Ordering::Relaxed) {
+                        injected = false;
+                    }
+                }
+                let is_double = shared.talk_mode_double.load(Ordering::Acquire);
+                let tracking = shared.tracking.load(Ordering::Acquire);
                 let now = Instant::now();
 
                 if is_double {
+                    let mut woke = false;
                     if let Ok(mut d) = shared.dbl.lock() {
                         d.note(vk, is_down, mods, injected, tracking, now);
+                        woke = d.fire || d.stop;
+                    }
+                    if woke {
+                        signal_wake(shared.wake_event);
                     }
                 }
 
                 let suppress = if !is_double {
                     if special_mode {
-                        shared
+                        let (sup, woke) = shared
                             .special
                             .lock()
-                            .map(|mut s| s.event(vk, is_down, mods, injected, now))
-                            .unwrap_or(false)
-                    } else if !injected {
-                        let enabled = shared.hook_enabled.lock().map(|g| *g).unwrap_or(false);
-                        if let Some(b) = binding_opt.as_ref() {
-                            if vk == b.key {
-                                if !is_down {
-                                    if let Ok(mut a) = shared.hook_armed.lock() {
-                                        *a = false;
-                                    }
-                                    if let Ok(mut d) = shared.hook_down.lock() {
-                                        *d = false;
-                                    }
-                                    false
-                                } else {
-                                    let was_down = shared
-                                        .hook_down
-                                        .lock()
-                                        .map(|mut d| {
-                                            let w = *d;
-                                            *d = true;
-                                            w
-                                        })
-                                        .unwrap_or(false);
-                                    if !was_down && enabled && mods == b.mods {
-                                        if let Ok(mut a) = shared.hook_armed.lock() {
-                                            *a = true;
-                                        }
-                                        false
-                                    } else {
-                                        let armed = shared.hook_armed.lock().map(|a| *a).unwrap_or(false);
-                                        was_down && armed
-                                    }
-                                }
-                            } else {
-                                false
-                            }
-                        } else {
+                            .map(|mut s| {
+                                let before = s.events.len();
+                                let cancel_before = s.cancel_serial;
+                                let sup = s.event(vk, is_down, mods, injected, now);
+                                (sup, s.events.len() != before || s.cancel_serial != cancel_before)
+                            })
+                            .unwrap_or((false, false));
+                        if woke {
+                            signal_wake(shared.wake_event);
+                        }
+                        sup
+                    } else if !injected && has_binding && vk == b_key {
+                        let enabled = shared.hook_enabled.load(Ordering::Acquire);
+                        if !is_down {
+                            shared.hook_armed.store(false, Ordering::Release);
+                            shared.hook_down.store(false, Ordering::Release);
                             false
+                        } else {
+                            let was_down = shared.hook_down.swap(true, Ordering::AcqRel);
+                            if !was_down && enabled && mods == b_mods {
+                                shared.hook_armed.store(true, Ordering::Release);
+                                false
+                            } else {
+                                let armed = shared.hook_armed.load(Ordering::Acquire);
+                                was_down && armed
+                            }
                         }
                     } else {
                         false
@@ -507,7 +536,7 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
             }
         }
     }
-    CallNextHookEx(HHOOK::default(), code, wparam, lparam)
+    CallNextHookEx(hhook, code, wparam, lparam)
 }
 
 enum ThreadCmd {
@@ -544,21 +573,29 @@ impl HotkeyController {
     pub fn new(profile_dir: &Path, double_mode: bool) -> Self {
         let shared = GLOBAL_HOOK
             .get_or_init(|| {
+                let ev = unsafe { CreateEventW(None, false, false, None) }
+                    .map(|h| h.0 as usize)
+                    .unwrap_or(0);
                 Arc::new(SharedHook {
                     special: Mutex::new(ShortcutState::new(64)),
                     dbl: Mutex::new(DoubleState::default()),
                     binding: Mutex::new(None),
-                    talk_mode_double: Mutex::new(double_mode),
-                    tracking: Mutex::new(false),
-                    hook_enabled: Mutex::new(false),
-                    hook_armed: Mutex::new(false),
-                    hook_down: Mutex::new(false),
+                    has_binding: AtomicBool::new(false),
+                    binding_mods: AtomicU32::new(0),
+                    binding_key: AtomicU32::new(0),
+                    talk_mode_double: AtomicBool::new(double_mode),
+                    tracking: AtomicBool::new(false),
+                    hook_enabled: AtomicBool::new(false),
+                    hook_armed: AtomicBool::new(false),
+                    hook_down: AtomicBool::new(false),
+                    hook_handle: AtomicIsize::new(0),
+                    wake_event: ev,
                     hotkey_events: Mutex::new(VecDeque::new()),
                     hotkey_id: Mutex::new(HOTKEY_ID_BASE),
                 })
             })
             .clone();
-        *shared.talk_mode_double.lock().unwrap() = double_mode;
+        shared.talk_mode_double.store(double_mode, Ordering::Release);
 
         let (cmd_tx, cmd_rx) = mpsc::channel::<ThreadCmd>();
         let (ready_tx, ready_rx) = mpsc::channel::<Result<u32, String>>();
@@ -572,6 +609,9 @@ impl HotkeyController {
                 let _ = ready_tx.send(Err("Keyboard shortcut protection unavailable".into()));
                 return;
             };
+            shared_thread
+                .hook_handle
+                .store(hook.0 as isize, Ordering::Release);
             let _ = ready_tx.send(Ok(tid));
 
             let mut msg = MSG::default();
@@ -586,6 +626,7 @@ impl HotkeyController {
                         if let Ok(mut q) = shared_thread.hotkey_events.lock() {
                             q.push_back(msg.time);
                         }
+                        signal_wake(shared_thread.wake_event);
                     }
                     continue;
                 }
@@ -621,6 +662,7 @@ impl HotkeyController {
                 DispatchMessageW(&msg);
             }
             let _ = UnhookWindowsHookEx(hook);
+            shared_thread.hook_handle.store(0, Ordering::Release);
         });
 
         let (thread_id, hook_error, tx_opt) = match ready_rx.recv_timeout(Duration::from_secs(3)) {
@@ -628,6 +670,12 @@ impl HotkeyController {
             Ok(Err(err)) => (0, Some(err), None),
             Err(_) => (0, Some("Keyboard hook timeout".into()), None),
         };
+        debug_log(
+            profile_dir,
+            &format!(
+                "hotkey init: thread_id={thread_id} double_mode={double_mode} hook_error={hook_error:?}"
+            ),
+        );
 
         Self {
             config_path: profile_dir.join("preferences.json"),
@@ -687,21 +735,29 @@ impl HotkeyController {
     }
 
     pub fn set_talk_mode(&mut self, double: bool) {
-        self.talk_mode = if double {
-            "double".to_string()
-        } else {
-            "hold".to_string()
-        };
-        *self.shared.talk_mode_double.lock().unwrap() = double;
+        let want = if double { "double" } else { "hold" };
+        if self.talk_mode == want && self.shared.talk_mode_double.load(Ordering::Acquire) == double {
+            return;
+        }
+        self.talk_mode = want.to_string();
+        self.shared.talk_mode_double.store(double, Ordering::Release);
         self.sync_mode();
     }
 
     pub fn set_tracking(&self, on: bool) {
-        *self.shared.tracking.lock().unwrap() = on;
+        self.shared.tracking.store(on, Ordering::Release);
     }
 
     pub fn is_tracking(&self) -> bool {
-        *self.shared.tracking.lock().unwrap()
+        self.shared.tracking.load(Ordering::Acquire)
+    }
+
+    pub fn wake_event(&self) -> usize {
+        self.shared.wake_event
+    }
+
+    pub fn signal_wake(&self) {
+        signal_wake(self.shared.wake_event);
     }
 
     pub fn configure(&mut self, raw: Option<&Value>) -> Result<Value, String> {
@@ -727,7 +783,7 @@ impl HotkeyController {
             .as_ref()
             .is_none_or(|p| (p.mods, p.key) != (validated.mods, validated.key));
 
-        let armed = *self.shared.hook_armed.lock().unwrap();
+        let armed = self.shared.hook_armed.load(Ordering::Acquire);
         let special_held = self.shared.special.lock().unwrap().suppress;
         if armed || special_held {
             return Err("Release shortcut before changing it".into());
@@ -768,11 +824,14 @@ impl HotkeyController {
             self.registered = true;
         }
 
+        self.shared.binding_mods.store(validated.mods, Ordering::Relaxed);
+        self.shared.binding_key.store(validated.key, Ordering::Relaxed);
+        self.shared.has_binding.store(true, Ordering::Release);
         *self.shared.binding.lock().unwrap() = Some(validated.clone());
         let hold_on = !is_double;
-        *self.shared.hook_enabled.lock().unwrap() = hold_on && !use_special;
-        *self.shared.hook_armed.lock().unwrap() = false;
-        *self.shared.hook_down.lock().unwrap() = key_down_async(validated.key);
+        self.shared.hook_enabled.store(hold_on && !use_special, Ordering::Release);
+        self.shared.hook_armed.store(false, Ordering::Release);
+        self.shared.hook_down.store(key_down_async(validated.key), Ordering::Release);
 
         if use_special && hold_on {
             let _ = self
@@ -790,8 +849,9 @@ impl HotkeyController {
                 let _ = self.send_unregister(self.ident);
                 self.registered = false;
             }
+            self.shared.has_binding.store(false, Ordering::Release);
             *self.shared.binding.lock().unwrap() = None;
-            *self.shared.hook_enabled.lock().unwrap() = false;
+            self.shared.hook_enabled.store(false, Ordering::Release);
             return Ok(json!({
                 "conflict": true,
                 "settings": validated,
@@ -816,8 +876,9 @@ impl HotkeyController {
                 let _ = self.send_unregister(self.ident);
                 self.registered = false;
             }
+            self.shared.has_binding.store(false, Ordering::Release);
             *self.shared.binding.lock().unwrap() = None;
-            *self.shared.hook_enabled.lock().unwrap() = false;
+            self.shared.hook_enabled.store(false, Ordering::Release);
             self.shared.special.lock().unwrap().disable();
             self.paused = true;
             self.down = false;
@@ -864,7 +925,7 @@ impl HotkeyController {
                 self.registered = false;
             }
             self.shared.special.lock().unwrap().disable();
-            *self.shared.hook_enabled.lock().unwrap() = false;
+            self.shared.hook_enabled.store(false, Ordering::Release);
             return;
         }
         self.shared.dbl.lock().unwrap().clear();
@@ -875,12 +936,12 @@ impl HotkeyController {
                     let _ = sp.configure(b.mods, b.key, key_down_async(b.key));
                 }
             }
-            *self.shared.hook_enabled.lock().unwrap() = false;
+            self.shared.hook_enabled.store(false, Ordering::Release);
             if !self.registered && self.send_register(self.ident, b.mods, b.key) {
                 self.registered = true;
             }
         } else {
-            *self.shared.hook_enabled.lock().unwrap() = true;
+            self.shared.hook_enabled.store(true, Ordering::Release);
             if !self.registered && self.send_register(self.ident, b.mods, b.key) {
                 self.registered = true;
             }
@@ -1100,5 +1161,72 @@ mod tests {
         d.note(163, true, 2, false, true, t);
         d.note(163, false, 0, false, true, t);
         assert_eq!(d.consume(), (false, true));
+    }
+
+    #[test]
+    fn live_diag_hook_double_ctrl_sendinput() {
+        use std::sync::atomic::Ordering;
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS,
+            KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_LCONTROL,
+        };
+
+        let tmp = std::env::temp_dir().join(format!("scribe-hotkey-diag-{}", std::process::id()));
+        let _ = fs::create_dir_all(&tmp);
+        fs::write(
+            tmp.join("preferences.json"),
+            r#"{"mods": 4, "key": 90, "phrase": "Hey Nova", "double": 17}"#,
+        )
+        .unwrap();
+
+        TEST_HOOK_CALLS.store(0, Ordering::Relaxed);
+        TEST_CTRL_EVENTS.store(0, Ordering::Relaxed);
+        TEST_ALLOW_INJECTED.store(true, Ordering::Relaxed);
+
+        let mut keys = HotkeyController::new(&tmp, true);
+        let cfg = keys.configure(None);
+        println!(
+            "HOTKEY init: thread_id={} hook_error={:?} cfg={cfg:?} has_binding={} talk_mode={}",
+            keys.thread_id,
+            keys.hook_error,
+            keys.has_binding(),
+            keys.talk_mode
+        );
+
+        let send_ctrl = |up: bool| {
+            let inp = INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VIRTUAL_KEY(VK_LCONTROL.0),
+                        wScan: 0,
+                        dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) },
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            };
+            unsafe { SendInput(&[inp], std::mem::size_of::<INPUT>() as i32) }
+        };
+
+        std::thread::sleep(Duration::from_millis(80));
+        let mut events = Vec::new();
+        for (i, up) in [(0, false), (1, true), (2, false), (3, true)] {
+            let sent = send_ctrl(up);
+            std::thread::sleep(Duration::from_millis(60));
+            let (ev, tr) = keys.poll(false, true);
+            println!("HOTKEY step {i} up={up} sent={sent} poll=({ev:?}, {tr}) hook_calls={} ctrl_events={}",
+                TEST_HOOK_CALLS.load(Ordering::Relaxed),
+                TEST_CTRL_EVENTS.load(Ordering::Relaxed),
+            );
+            if !ev.is_empty() {
+                events.push(ev);
+            }
+        }
+        TEST_ALLOW_INJECTED.store(false, Ordering::Relaxed);
+        let _ = fs::remove_dir_all(&tmp);
+        assert!(keys.hook_error.is_none(), "hook_error: {:?}", keys.hook_error);
+        assert!(TEST_CTRL_EVENTS.load(Ordering::Relaxed) >= 4, "hook did not receive ctrl events");
+        assert!(events.contains(&"double"), "expected double event, got {events:?}");
     }
 }

@@ -219,7 +219,7 @@ window.trayAction=async id=>{
 async function pollOnce(){
  try{
   if(['ready','recording','held'].includes(state)){
-   if(state==='ready'&&!testFocus)localActive=await native('window-active')
+   if(state==='ready'&&!testFocus)localActive=document.hasFocus()?await native('window-active'):false
    const r=await call(state==='ready'&&target()?'draft-poll':'poll')
    if(r.event==='unbound'&&paused)await call('pause')
    else if(r.event==='unbound'&&activeKey){
@@ -243,13 +243,19 @@ async function pollOnce(){
    }else if(r.event==='double'){
     if(state==='ready'&&!$('panel').open&&!$('exitPanel').open){
      if(r.external)await begin('outside',true)
-     else{localActive=true;pickBox().focus();await begin('draft',true)}
+     else{
+      if(currentModule!=='dictate'&&currentModule!=='ideas')showModule('dictate')
+      localActive=true;pickBox().focus();await begin('draft',true)
+     }
     }
    }else if(r.event==='press'){
     if(document.hasFocus())localActive=true
     const ownWindow=document.hasFocus()&&(localActive||testFocus)
     if(state==='ready'&&!$('panel').open&&!$('exitPanel').open&&(r.external||target()||controls.review||ownWindow)){
-     if(ownWindow&&!r.external&&!controls.review&&document.activeElement!==pickBox())pickBox().focus()
+     if(ownWindow&&!r.external&&!controls.review){
+      if(currentModule!=='dictate'&&currentModule!=='ideas')showModule('dictate')
+      if(document.activeElement!==pickBox())pickBox().focus()
+     }
      await begin(r.external?'outside':(target()||(ownWindow&&!controls.review))?'draft':'review',controls.mode==='toggle')
     }else if(!['starting','recording'].includes(state)){
      await call('reset')
@@ -266,7 +272,7 @@ async function poll(){
  if(!pollEnabled)return
  await pollOnce()
  if(!pollEnabled)return
- if(['ready','recording','held'].includes(state))poll();else setTimeout(poll,90)
+ setTimeout(poll,state==='recording'?25:['ready','held'].includes(state)?15:90)
 }
 
 async function desktopChecks(){
