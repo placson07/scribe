@@ -5,7 +5,7 @@ function renderDictionary(terms){
  list.replaceChildren()
  if(!terms||!terms.length){
   const empty=document.createElement('li')
-  empty.textContent='No saved words yet.'
+  empty.textContent='No saved words yet'
   list.append(empty)
   return
  }

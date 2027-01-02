@@ -1,170 +1,204 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><title>Scribe — Speak, it types</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; connect-src ipc: http://ipc.localhost">
 <style>
-*{box-sizing:border-box}[hidden]{display:none !important}html,body{height:100%}body{background:#f2f5f4;color:#122f37;font:15px 'Segoe UI',sans-serif;margin:0}main{max-width:780px;margin:auto;padding:24px 32px;min-height:100%;display:flex;flex-direction:column}header,footer,section{display:flex;align-items:center;justify-content:space-between;gap:8px}header{justify-content:flex-end;font:400 15px 'Segoe UI'}small,label{font:400 13px/20px 'Segoe UI';color:#5d7276}h1{font:500 16px 'Segoe UI';margin:24px 0 8px}p{margin:8px 0 16px;font:400 15px/22px 'Segoe UI';color:#466269}textarea,input{font:400 15px/22px 'Segoe UI';background:white;border:1px solid #c9d6d4;border-radius:12px;width:100%;padding:16px;color:#122f37;resize:vertical}textarea{height:148px}textarea:focus,button:focus-visible{outline:2px solid #0e867a}button{border:none;border-radius:8px;padding:12px 16px;font:500 15px 'Segoe UI';background:#e0e9e7;color:#122f37;cursor:pointer}button:disabled{opacity:.48;cursor:default}#talk{color:white;background:#096d63;font-weight:600}#talk.live{background:#b1382b}section{justify-content:flex-start;margin:16px 0}footer{border-top:1px solid #cfdcda;padding-top:16px;margin-top:auto}#status{font-weight:500;color:#466269}#view-dictate:has(#talk.live) #status{color:#096d63}#recovery{background:#fff0d6;padding:12px;border-radius:12px}#held{user-select:text;white-space:pre-wrap}#meter{font-variant-numeric:tabular-nums}
-details{margin:12px 0;background:white;border:1px solid #dae3df;border-radius:10px;padding:12px 16px}summary{cursor:pointer;font:500 15px 'Segoe UI'}select,#phrase{font:400 15px 'Segoe UI';padding:8px;width:auto;border:1px solid #c9d6d4;border-radius:8px}#phrase{max-width:195px}#prefs{margin:8px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}#feedback{color:#096d63}
-dialog{width:min(92vw,820px);max-height:92vh;border:none;border-radius:18px;padding:22px;color:#173b40;background:#f6f9f8}dialog::backdrop{background:#09262f80}dialog header{font:500 16px 'Segoe UI'}dialog button{padding:9px 12px}dialog section{flex-wrap:wrap;margin:10px 0}dialog select,#search{border:1px solid #c6dad7;background:white;font:14px 'Segoe UI';border-radius:8px;padding:8px}
-#entries{max-height:285px;overflow:auto;display:flex;flex-direction:column;gap:6px;font-size:14px}
-#entries button{text-align:left;background:white;border:1px solid #dbe4e3;flex-shrink:0}
-#entries .selected{border:1px solid #168d80;background:#e0f4ee}
-#entries strong{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%}
-#panes{display:grid;grid-template-columns:minmax(0,42%) minmax(0,1fr);gap:16px;margin:14px 0}
-#search{margin-bottom:8px}#editor{font-size:15px;padding:10px}#empty{padding:12px}#dbNote{color:#07695d}#deleteRecord,#discard{color:#973928}#confirmRow{padding:10px;background:#ffedcd;border-radius:10px}
-#saveEdit,#confirmNow,#resolved{color:white;background:#096d63}#library{padding:8px 12px}#held{max-height:150px;overflow:auto}#recovery button{padding:8px}
-@media(max-width:590px){#panes{display:block}#entries{max-height:140px}section,header,footer{flex-wrap:wrap}main{padding:18px}}
-#system{display:flex;align-items:center;gap:12px;margin-left:auto}#hide,#pause,#quit,#checkUpdate{background:transparent;color:#5d7276;padding:8px 12px;font:500 15px 'Segoe UI'}#appVersion{color:#5d7276;font:400 15px 'Segoe UI'}
-#moduleNav{display:flex;gap:24px;margin:0 0 16px;border-bottom:1px solid #d5dfdc}
-#moduleNav button{background:transparent;color:#5d7276;border-radius:0;padding:8px 0;font:500 15px 'Segoe UI';border-bottom:2px solid transparent}
-#moduleNav button.active{color:#096d63;border-bottom-color:#096d63}
-#updateNote{display:block;width:100%;margin:-8px 0 12px;text-align:right;font:400 13px/20px 'Segoe UI';color:#5d7276}
+:root{
+ --bg:#f6f6f4;
+ --surface:#ffffff;
+ --raised:#efefec;
+ --raised-hover:#e5e5e1;
+ --hairline:rgba(23,23,22,.09);
+ --border-strong:rgba(23,23,22,.16);
+ --ink:#171716;
+ --ink-2:#52524e;
+ --ink-3:#6e6e68;
+ --accent:#096d63;
+ --accent-hover:#075951;
+ --accent-soft:rgba(9,109,99,.08);
+ --live:#b1382b;
+ --live-hover:#962f24;
+ --warn-bg:#fdf3e1;
+ --warn-ink:#8a4514;
+ --shadow-sm:0 1px 2px rgba(23,23,22,.05);
+ --shadow-md:0 8px 24px rgba(23,23,22,.08);
+ --sans:'Segoe UI Variable','Segoe UI',system-ui,sans-serif;
+ --mono:'Cascadia Mono','Consolas',ui-monospace,monospace;
+ --ease:cubic-bezier(.22,1,.36,1);
+}
+*{box-sizing:border-box}[hidden]{display:none !important}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:400 14px/20px var(--sans);margin:0;-webkit-font-smoothing:antialiased}
+main{max-width:760px;margin:0 auto;padding:20px 28px 20px;min-height:100%;display:flex;flex-direction:column}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-bottom:12px;margin-bottom:20px;border-bottom:1px solid var(--hairline)}
+#moduleNav{display:flex;align-items:center;gap:4px}
+#moduleNav button{background:transparent;color:var(--ink-2);border:1px solid transparent;border-radius:8px;height:32px;padding:0 12px;font:500 14px/1 var(--sans);cursor:pointer;transition:color 140ms var(--ease),background-color 140ms var(--ease),border-color 140ms var(--ease)}
+#moduleNav button:hover{color:var(--ink);background:var(--raised)}
+#moduleNav button.active{color:var(--accent);font-weight:600;background:var(--surface);border-color:var(--hairline);box-shadow:var(--shadow-sm)}
+#system{display:flex;align-items:center;gap:8px;margin-left:auto}
+#appVersion{font:400 12px/16px var(--mono);color:var(--ink-3);font-variant-numeric:tabular-nums;padding:0 4px}
+#checkUpdate{background:transparent;color:var(--ink-2);border:1px solid transparent;border-radius:8px;height:32px;padding:0 10px;font:500 13px/1 var(--sans);cursor:pointer;transition:color 140ms var(--ease),background-color 140ms var(--ease),border-color 140ms var(--ease)}
+#checkUpdate:hover{color:var(--ink);background:var(--raised);border-color:var(--hairline)}
+#updateNote{display:block;width:100%;margin:-12px 0 16px;text-align:right;font:400 12px/16px var(--sans);color:var(--ink-2)}
 #updateNote:empty{display:none}
-.modulePlaceholder{display:block;background:white;border:1px solid #dae3df;border-radius:12px;padding:16px;margin:0 0 16px}
-.modulePlaceholder h2{display:block;margin:0 0 8px;font:500 16px 'Segoe UI';color:#122f37}
-.modulePlaceholder p{display:block;margin:0;font:400 15px/22px 'Segoe UI'}
-.modulePlaceholder p.soon{display:block;margin:8px 0 0;color:#5d7276;font:400 13px/20px 'Segoe UI'}
-#dictionaryList{list-style:none;margin:8px 0;padding:0}#dictionaryList li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0}#dictionaryAddRow{display:flex;align-items:center;gap:8px}#dictionaryAddRow input{flex:1;width:auto;min-width:0;padding:8px 12px}#dictionaryNote{display:block;min-height:20px;margin-top:8px}button:hover:enabled{filter:brightness(.94)}#hide:hover,#pause:hover,#quit:hover{background:#e1ecea}
-#deviceName{max-width:265px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#micline{display:flex;align-items:center;gap:12px;margin-bottom:8px;flex-wrap:wrap}
-#modeLabel{background:#dbeae7;color:#12564b;padding:4px 10px;border-radius:20px}
-#routing{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
-#routing label{display:grid;gap:5px;color:#2a474f;font-weight:600;min-width:0}
-#routing select{width:100%;max-width:100%;padding:9px}
+small,label{font:400 13px/20px var(--sans);color:var(--ink-2)}
+h1,h2,h3{font-weight:500;color:var(--ink);margin:0}
+h2{font-size:16px;line-height:22px}
+p{margin:0;font:400 14px/20px var(--sans);color:var(--ink-2)}
+kbd{display:inline-flex;align-items:center;justify-content:center;min-height:24px;padding:0 8px;font:500 12px/1 var(--mono);color:var(--ink);background:var(--surface);border:1px solid var(--border-strong);border-bottom-width:2px;border-radius:6px;box-shadow:0 1px 0 rgba(23,23,22,.05);vertical-align:middle}
+button{border:1px solid var(--hairline);border-radius:8px;height:36px;padding:0 16px;font:500 14px/1 var(--sans);background:var(--raised);color:var(--ink);cursor:pointer;transition:background-color 140ms var(--ease),border-color 140ms var(--ease),color 140ms var(--ease),transform 120ms var(--ease)}
+button:hover:enabled{background:var(--raised-hover);border-color:var(--border-strong)}
+button:active:enabled{transform:scale(.98)}
+button:disabled{opacity:.44;cursor:default}
+button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#talk,#saveControls,#save,#saveSpeech,#dictionaryAdd,#saveEdit,#confirmNow,#resolved{background:var(--accent);color:#fff;border-color:transparent;font-weight:500}
+#talk{font-weight:600;height:40px;padding:0 20px}
+#talk:hover:enabled,#saveControls:hover:enabled,#save:hover:enabled,#saveSpeech:hover:enabled,#dictionaryAdd:hover:enabled,#saveEdit:hover:enabled,#confirmNow:hover:enabled,#resolved:hover:enabled{background:var(--accent-hover);border-color:transparent}
+#talk.live{background:var(--live);color:#fff}
+#talk.live:hover:enabled{background:var(--live-hover)}
+#cancel{height:40px;padding:0 16px}
+textarea,input[type="text"],input:not([type]),select{font:400 14px/20px var(--sans);background:var(--surface);border:1px solid var(--border-strong);border-radius:8px;color:var(--ink);transition:border-color 140ms var(--ease),box-shadow 140ms var(--ease)}
+input[type="text"],input:not([type]),select{height:36px;padding:0 12px}
+select{padding-right:28px;cursor:pointer}
+textarea{width:100%;padding:16px 20px;border-radius:12px;resize:vertical;font:400 15px/24px var(--sans);box-shadow:var(--shadow-sm)}
+textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+#view-dictate{display:flex;flex-direction:column;flex:1}
+.shortcutBar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 12px;font:400 13px/20px var(--sans);color:var(--ink-2)}
+.shortcutBar .sep{color:var(--ink-3)}
+#micline{display:flex;align-items:center;gap:8px;margin:0 0 8px;flex-wrap:wrap}
+#draft{min-height:176px;flex:1;max-height:320px}
+#view-dictate:has(#talk.live) #draft{border-color:rgba(177,56,43,.45);box-shadow:0 0 0 3px rgba(177,56,43,.08)}
+.actionRow{display:flex;align-items:center;gap:8px;margin:16px 0 12px;flex-wrap:wrap}
+#meter{margin-left:auto;font:400 12px/16px var(--mono);color:var(--ink-3);font-variant-numeric:tabular-nums}
+#status{display:inline-flex;align-items:center;gap:8px;min-height:20px;font:500 13px/20px var(--sans);color:var(--ink-2)}
+#status::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--ink-3);flex-shrink:0;transition:background-color 140ms var(--ease)}
+#view-dictate:has(#talk.live) #status{color:var(--live)}
+#view-dictate:has(#talk.live) #status::before{background:var(--live)}
+.modulePlaceholder{display:flex;flex-direction:column;gap:8px;background:var(--surface);border:1px solid var(--hairline);border-radius:12px;padding:24px;box-shadow:var(--shadow-sm)}
+.modulePlaceholder .soon{display:inline-flex;align-self:flex-start;margin-top:4px;font:400 12px/16px var(--mono);color:var(--ink-3);background:var(--raised);padding:4px 8px;border-radius:6px}
+#view-settings{display:flex;flex-direction:column;gap:12px}
+details{margin:0;background:var(--surface);border:1px solid var(--hairline);border-radius:12px;padding:16px 20px;box-shadow:var(--shadow-sm)}
+summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;font:500 15px/20px var(--sans);color:var(--ink);user-select:none}
+summary::-webkit-details-marker{display:none}
+summary::after{content:'';width:8px;height:8px;border-right:1.5px solid var(--ink-3);border-bottom:1.5px solid var(--ink-3);transform:rotate(-45deg);transition:transform 160ms var(--ease);margin-right:4px}
+details[open]>summary::after{transform:rotate(45deg)}
+details[open]>summary{margin-bottom:12px}
+details>p{margin-bottom:12px;color:var(--ink-2)}
+#dictionaryList{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column;gap:4px}
+#dictionaryList li{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;padding:4px 0;border-bottom:1px solid var(--hairline);font:400 14px/20px var(--sans);color:var(--ink)}
+#dictionaryList li:last-child{border-bottom:none}
+#dictionaryList li button{height:28px;padding:0 10px;font-size:12px;color:var(--ink-2);background:transparent;border-color:var(--hairline)}
+#dictionaryList li button:hover:enabled{color:var(--live);background:rgba(177,56,43,.06);border-color:rgba(177,56,43,.2)}
+#dictionaryAddRow{display:flex;align-items:center;gap:8px}
+#dictionaryAddRow input{flex:1;min-width:0}
+#dictionaryNote,#deviceInfo,#speechNote,#feedback{display:block;min-height:16px;margin-top:8px;font:400 13px/20px var(--sans);color:var(--accent)}
+#routing{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#routing label{display:flex;flex-direction:column;gap:6px;color:var(--ink);font:500 13px/16px var(--sans);min-width:0}
+#routing select{width:100%}
 #routing .wide{grid-column:1/-1}
-#routing .check{display:flex;align-items:center;font-weight:400}
-.check input{width:auto;accent-color:#096d63}
-#help{display:block;min-height:36px;color:#45636a;margin:12px 0 0}
-#saveControls,#save{background:#096d63;color:white}#deviceInfo{display:block;margin:7px 0}
-#controls section{flex-wrap:wrap;margin:8px 0}
-#exitPanel{max-width:410px}
-#exitPanel h2{margin:0 0 10px}
-#status{min-height:20px}#recovery{display:none !important}
-#leave{background:#8c4233;color:white}
-
-#desktopFooter{border-top:1px solid #d5dfdc;display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:8px}
-main{padding-top:24px}h1{font:500 16px 'Segoe UI';margin-top:16px}#draft{height:126px}#controls{scroll-margin-top:10px}
-@media(max-width:540px){#routing{grid-template-columns:1fr}#system{flex-wrap:wrap}}
-#engineName{color:#096d63;font-weight:600}
-#hardwarePanel .hardware{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:12px 0}
-#hardwarePanel .hardware p{margin:0;font-size:13px;color:#425e63}
-#hardwarePanel select{min-width:160px;padding:7px;border:1px solid #c9d6d4;border-radius:6px;font:14px 'Segoe UI'}
-#calibrationTable{border-collapse:collapse;width:100%;margin-top:8px;font-size:13px}
-#calibrationTable th,#calibrationTable td{text-align:left;padding:7px 3px;border-bottom:1px solid #dce7e4}
-#engineFeedback{display:block;min-height:24px;color:#0f665e}#gpuLine{grid-column:1/-1}
-#cleanupPanel select{min-width:160px;padding:7px;border:1px solid #c9d6d4;border-radius:6px;font:14px 'Segoe UI'}
-#cleanupHelp,#cleanupFeedback{display:block;min-height:20px;color:#45636a}#cleanupFeedback{color:#0f665e}
-#cleanupWarning,#cleanupAlert{display:block;color:#973928;background:#fff0d6;padding:6px 8px;border-radius:6px;margin-top:6px;font-size:13px}
-#cleanupTag{color:#12564b;font-weight:600}
-#dashboardPanel .metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}.stat{padding:10px;background:#f0f6f5;border-radius:10px}.stat strong{font-size:21px;display:block;color:#153f46}.stat small{display:block}
-#trend{display:flex;gap:12px;align-items:end;min-height:66px;margin:12px 0}#trend>div{flex:1;text-align:center;display:flex;flex-direction:column;justify-content:end}.trendBar{background:#0f8d79;min-height:2px;border-radius:4px 4px 0 0}
-.modelCard{border:1px solid #d5e5e2;border-radius:9px;padding:12px;margin:7px 0}.modelCard small,.modelCard code{display:block;margin:5px 0}.modelCard code{font-size:11px;overflow-wrap:anywhere;color:#4c666b}.modelActions{display:flex;gap:6px;flex-wrap:wrap}.modelActions button{padding:8px 10px;font-size:12px}
-#jobLine,#maintenanceLine,#dashboardFeedback{display:block;margin:7px 0}#idlePolicy{padding:7px;border:1px solid #c9d6d4;border-radius:6px}#maintenanceLine{color:#18695d}
-#capturePanel .wakeRow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:8px 0}
-#wakeState{background:#e0e9e7;color:#14434a;border-radius:16px;padding:3px 10px;font-size:12px;font-weight:600}
-#wakeState[data-state="listening"]{background:#d9eee6;color:#116858}
-#wakeState[data-state="capturing"]{background:#fde2de;color:#973928}
-#captureFilters{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
-#captureFilters button{padding:6px 10px;font-size:12px}
-#captureFilters button.active{background:#096d63;color:white}
-#captureQuickRow{display:flex;gap:8px;margin:10px 0}#captureQuickInput{font-size:14px;padding:9px}
-#captureRows{display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto}
-.captureCard{border:1px solid #d5e5e2;border-radius:9px;padding:10px;background:#fafcfc}
-.captureCard.selected{border-color:#096d63;background:#eef8f5}
-.captureHead{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.capturePills{display:flex;gap:5px;flex-shrink:0}
-.pill{font-size:11px;font-weight:600;padding:2px 8px;border-radius:12px;background:#e0e9e7;color:#14434a}
-.pill-review{background:#fff0d6;color:#973928}.pill-task{background:#d9eee6;color:#116858}.pill-reminder{background:#dce9fa;color:#1c4d8a}.pill-idea{background:#efe2fa;color:#5c2d8a}
-.captureActions{display:flex;gap:6px;margin-top:7px}.captureActions button{padding:5px 10px;font-size:12px}
-.dangerText{color:#973928}
-#captureDetail{margin-top:10px;padding:10px;border:1px solid #c9d6d4;border-radius:9px;background:white;display:grid;gap:8px}
-#captureEditTitle,#captureEditBody{font-size:14px;padding:8px}#captureEditBody{height:84px}
+#routing .check{flex-direction:row;align-items:center;gap:8px;font:400 14px/20px var(--sans);color:var(--ink);cursor:pointer}
+.check input{width:16px;height:16px;margin:0;accent-color:var(--accent);cursor:pointer}
+#help,#shortcutHelp{display:block;margin:12px 0 0;font:400 13px/20px var(--sans);color:var(--ink-3)}
+.settingActions{display:flex;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap}
+.speechRow{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}
+.speechRow label{display:flex;flex-direction:column;gap:6px;flex:1;min-width:220px;color:var(--ink);font:500 13px/16px var(--sans)}
+.speechRow select{width:100%}
+#prefs{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+#prefs label{display:flex;flex-direction:column;gap:6px;color:var(--ink);font:500 13px/16px var(--sans)}
+#holdKeys,#doubleKeys{display:inline-flex;align-items:flex-end;gap:8px}
+#phrase{max-width:200px}
+footer{margin-top:24px;padding-top:12px;border-top:1px solid var(--hairline);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font:400 12px/16px var(--sans);color:var(--ink-3)}
+dialog{width:min(92vw,760px);max-height:92vh;border:1px solid var(--hairline);border-radius:16px;padding:24px;color:var(--ink);background:var(--surface);box-shadow:var(--shadow-md)}
+dialog::backdrop{background:rgba(23,23,22,.36)}
+dialog header{margin-bottom:16px;padding-bottom:12px}
+#exitPanel{max-width:400px}
+#exitPanel h2{margin-bottom:8px}
+#exitPanel section{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+#leave{background:var(--live);color:#fff;border-color:transparent}
+#leave:hover:enabled{background:var(--live-hover)}
+#entries{max-height:280px;overflow:auto;display:flex;flex-direction:column;gap:6px}
+#entries button{text-align:left;height:auto;padding:10px 12px;background:var(--bg);border:1px solid var(--hairline);flex-shrink:0}
+#entries .selected{border-color:var(--accent);background:var(--accent-soft)}
+#entries strong{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%;font-weight:500}
+#panes{display:grid;grid-template-columns:minmax(0,40%) minmax(0,1fr);gap:16px;margin:16px 0}
+#search{width:100%;margin-bottom:8px}
+#editor{min-height:120px}
+#dbNote{color:var(--accent)}
+#deleteRecord,#discard{color:var(--live);background:transparent}
+#confirmRow{padding:12px;background:var(--warn-bg);color:var(--warn-ink);border-radius:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#recovery{display:none !important}
+#cleanupAlert{display:block;color:var(--warn-ink);background:var(--warn-bg);padding:8px 12px;border-radius:8px;margin-bottom:12px;font-size:13px}
+@media(max-width:560px){main{padding:16px}#routing,#panes{grid-template-columns:1fr}header{flex-wrap:wrap}}
 </style>
-<main><header><div id="system"><span id="appVersion">v2.0.0</span><button id="checkUpdate" type="button">Update</button></div></header>
-<p id="updateNote" role="status"></p>
+<main>
+<header>
 <nav id="moduleNav" aria-label="Modules"><button type="button" class="active" data-view="dictate">Dictate</button><button type="button" data-view="ideas">Ideas</button><button type="button" data-view="insights">Insights</button><button type="button" data-view="settings">Settings</button></nav>
+<div id="system"><span id="appVersion">v2.0.0</span><button id="checkUpdate" type="button">Update</button></div>
+</header>
+<p id="updateNote" role="status"></p>
 <div id="view-dictate">
-<p><span id="verb">Hold</span> <b id="combo">Shift + Z</b>. <span id="hint">Release to finish.</span> Esc cancels.</p>
-<div id="micline"><small id="modeLabel" hidden>Push to talk</small><small id="deviceName" hidden>Windows default</small><small id="engineName" hidden>Preparing engine</small><small id="cleanupTag" hidden>Balanced · Natural</small></div>
+<p class="shortcutBar"><span id="verb">Hold</span> <kbd id="combo">Shift + Z</kbd><span class="sep">·</span><span id="hint">Release to finish</span><span class="sep">·</span><kbd>Esc</kbd> cancels</p>
+<div id="micline" hidden><small id="modeLabel" hidden>Push to talk</small><small id="deviceName" hidden>Windows default</small><small id="engineName" hidden>Preparing engine</small><small id="cleanupTag" hidden>Balanced · Natural</small></div>
 <div id="cleanupAlert" hidden role="alert"></div>
-<textarea id="draft"  aria-label="Local draft" placeholder="Your words will appear here. They stay on this PC." spellcheck="false" autofocus></textarea>
-<section><button id="talk" disabled>Record</button><button id="sample" hidden disabled>Try saved clip</button><button id="cancel" disabled>Cancel</button><span id="meter"></span></section>
-<div id="status" role="status">Checking the local worker…</div>
+<textarea id="draft" aria-label="Local draft" placeholder="Speak or type here" spellcheck="false" autofocus></textarea>
+<div class="actionRow"><button id="talk" disabled>Record</button><button id="sample" hidden disabled>Try saved clip</button><button id="cancel" disabled>Cancel</button><span id="meter"></span></div>
+<div id="status" role="status">Checking speech engine…</div>
 </div>
-<div id="view-ideas" class="modulePlaceholder" hidden><h2>Ideas</h2><p>Dictate a task, note, or idea, then keep track of it here.</p><p class="soon">Coming later</p></div>
-<div id="view-insights" class="modulePlaceholder" hidden><h2>Insights</h2><p>Streak, words, time, words per minute, and the apps you dictate into.</p><p class="soon">Coming later</p></div>
+<div id="view-ideas" class="modulePlaceholder" hidden><h2>Ideas</h2><p>Capture quick tasks, notes, and voice memos without leaving your keyboard.</p><span class="soon">Planned</span></div>
+<div id="view-insights" class="modulePlaceholder" hidden><h2>Insights</h2><p>Daily word counts, speaking speed, and which apps you dictate into most.</p><span class="soon">Planned</span></div>
 <div id="recovery" hidden><p id="held"></p><button id="retry">Retry audio</button> <button id="resolved">Mark complete</button> <button id="later">Keep for later</button> <button id="discard">Discard pending item</button></div>
-<section hidden><button id="library">History</button><small id="privacy"></small></section><details id="capturePanel" hidden><summary>Ideas &amp; Notes (&ldquo;Hey Nova&rdquo;) · <span id="captureCount">0 open</span></summary>
-<div class="wakeRow"><label class="check"><input type="checkbox" id="wakeEnabled"> Hands-free &ldquo;Hey Nova&rdquo; note taking (stops after silence)</label><span id="wakeState" data-state="off">Off</span></div>
-<div class="wakeRow"><label>Auto-stop silence <select id="wakeSilence"><option value="2">2 s</option><option value="3" selected>3 s (default)</option><option value="4">4 s</option><option value="5">5 s</option><option value="6">6 s</option></select></label><button id="wakeCancel" hidden>Cancel note</button></div>
-<small id="wakeInfo" role="status">Off by default. Microphone stays closed until enabled. Auto-stops after 3s of silence.</small>
-<div id="captureQuickRow"><input id="captureQuickInput" placeholder="Type a quick idea, reminder, or note…" aria-label="Quick capture note"><button id="captureAdd">Save note</button></div>
-<div id="captureFilters"><button class="active" data-intent="all">All</button><button data-intent="inbox">Inbox</button><button data-intent="idea">Ideas</button><button data-intent="task">Tasks</button><button data-intent="reminder">Reminders</button><button data-intent="note">Notes</button><button data-intent="done">Done</button></div>
-<div id="captureRows"></div>
-<div id="captureDetail" hidden><input id="captureEditTitle" aria-label="Capture title"><select id="captureEditIntent" aria-label="Capture intent"><option value="inbox">Inbox</option><option value="idea">Idea</option><option value="task">Task</option><option value="reminder">Reminder</option><option value="note">Note</option></select><textarea id="captureEditBody" aria-label="Capture text" spellcheck="false"></textarea><small id="captureOriginal"></small><div class="captureActions"><button id="captureSaveEdit">Save changes</button><button id="captureCloseDetail">Close</button></div></div>
-</details><details id="dashboardPanel" hidden><summary>Dashboard, resources &amp; models</summary>
-<div class="metrics"><div class="stat"><strong id="sessionCount">—</strong><small id="sessionCountHelp"></small></div><div class="stat"><strong id="sessionWords">—</strong><small id="sessionWordsHelp"></small></div><div class="stat"><strong id="sessionAudio">—</strong><small id="sessionAudioHelp"></small></div><div class="stat"><strong id="savedTime">—</strong><small id="savedTimeHelp"></small></div></div>
-<small id="retainedLine"></small><div id="trend" aria-label="Retained dictations over seven days"></div><p id="queueLine" role="status"></p>
-<section><button id="refreshDashboard">Refresh dashboard</button><label><input id="autoDashboard" data-tip="Refresh aggregate figures every two seconds while this panel is open and Nova is idle." type="checkbox" style="width:auto"> Refresh while open</label></section>
-<h3>Resource scheduling</h3><label for="idlePolicy">Idle engine <select id="idlePolicy" data-tip="Automatic releases memory after idle on battery or AC. Keep warm still releases under low RAM. Release soon frees memory after 30 seconds."><option value="auto">Automatic</option><option value="warm">Keep warm</option><option value="release">Release soon</option></select></label>
-<small id="dashboardHelp">Maintenance runs when Nova is idle on AC power. Recording takes priority.</small><br><small id="jobLine" role="status"></small><small id="jobProgress"></small><button id="cancelJob" disabled>Cancel maintenance</button>
-<h3>Local model review</h3><small>Downloads and activation require separate approval. Only Turbo is enabled. Verified candidates can be approved for a future activation review. Previous executable and pinned weights remain available for rollback.</small><div id="modelRows"></div><small id="dashboardFeedback" role="status"></small></details><details id="hardwarePanel" hidden><summary>Speech engine &amp; hardware</summary>
-<div class="hardware"><p id="hardwareLine"></p><p id="powerLine"></p><p id="threadLine"></p><p id="gpuLine"></p></div>
-<p id="engineReason" role="status"></p>
-<section><label>Preference <select id="engineMode" data-tip="TinyASR English runs on CPU. Battery saver limits threads. A GPU choice stays on CPU."><option value="auto">Automatic</option><option value="gpu">Dedicated GPU</option><option value="cpu">CPU only</option><option value="battery">Battery saver (CPU)</option></select></label><button id="saveEngine" data-tip="Load TinyASR English and save the thread preference.">Apply</button><button id="recheckEngine" data-tip="Reload the TinyASR English model.">Recheck</button></section>
-<small>Dictation uses TinyASR English (en-ru-uk) on CPU. Audio stays on this PC.</small>
-<section><button id="calibrateEngine" data-tip="Queue two passes over the saved local voice set. Runs while idle on AC power, pauses for dictation and resumes from a saved checkpoint. Only aggregate results are saved.">Queue local calibration</button></section>
-<small id="engineHelp">English only. TinyASR stays on CPU. Battery saver uses fewer threads.</small><br><small id="maintenanceLine" role="status"></small><small id="calibrationSummary"></small>
-<table id="calibrationTable" hidden><thead><tr><th>Backend</th><th>Median</th><th>p95</th><th>WER</th><th>EN / TL / mixed WER</th></tr></thead><tbody id="calibrationRows"></tbody></table>
-<small id="engineFeedback" role="status"></small></details><details id="cleanupPanel" hidden><summary>Cleanup &amp; writing style</summary>
-<p id="cleanupEffective" role="status">Effective profile: Balanced · Natural</p>
-<section><label>Processing <select id="cleanupMode" data-tip="Fast caps cleanup at basic formatting for minimum overhead. Balanced (default) adds conservative hesitations and narrow unambiguous self-corrections. Quality adds stricter punctuation checks without relaxing meaning preservation."><option value="fast">Fast</option><option value="balanced">Balanced (default)</option><option value="quality">Quality</option></select></label>
-<label>Style <select id="cleanupStyle" data-tip="Literal always wins and keeps spoken wording with whitespace normalization only. Natural (default) cleans lightly. Polished adds conservative sentence-boundary punctuation without paraphrasing, translating, or inventing commitments."><option value="literal">Literal</option><option value="natural">Natural (default)</option><option value="polished">Polished</option></select></label></section>
-<section><button id="saveCleanup" data-tip="Save these local cleanup preferences. Existing history versions and manual edits are never modified.">Save cleanup</button><button id="previewCleanup" data-tip="Preview the selected mode and style on a synthetic sample phrase. Does not use the microphone, clipboard, or history.">Preview on sample</button></section>
-<small id="cleanupHelp">Rule-based, offline, zero downloads. Literal always preserves spoken words; Fast always caps processing depth. Original wording is retained separately.</small>
-<small id="cleanupFeedback" role="status"></small>
-<small id="cleanupWarning" hidden role="alert"></small></details><div id="view-settings" hidden><details id="dictionaryPanel" open><summary>Dictionary</summary>
-<p>Correct a word and Scribe remembers that spelling on this PC.</p>
+<section hidden><button id="library">History</button><small id="privacy"></small></section>
+<details id="capturePanel" hidden><summary>Ideas &amp; Notes</summary><span id="captureCount">0 open</span><input type="checkbox" id="wakeEnabled"><span id="wakeState" data-state="off">Off</span><select id="wakeSilence"><option value="3" selected>3 s</option></select><button id="wakeCancel" hidden>Cancel</button><small id="wakeInfo"></small><input id="captureQuickInput"><button id="captureAdd">Save</button><div id="captureFilters"></div><div id="captureRows"></div><div id="captureDetail" hidden><input id="captureEditTitle"><select id="captureEditIntent"><option value="inbox">Inbox</option></select><textarea id="captureEditBody"></textarea><small id="captureOriginal"></small><button id="captureSaveEdit">Save</button><button id="captureCloseDetail">Close</button></div></details>
+<details id="dashboardPanel" hidden><summary>Dashboard</summary><strong id="sessionCount">—</strong><small id="sessionCountHelp"></small><strong id="sessionWords">—</strong><small id="sessionWordsHelp"></small><strong id="sessionAudio">—</strong><small id="sessionAudioHelp"></small><strong id="savedTime">—</strong><small id="savedTimeHelp"></small><small id="retainedLine"></small><div id="trend"></div><p id="queueLine"></p><button id="refreshDashboard">Refresh</button><input id="autoDashboard" type="checkbox"><select id="idlePolicy"><option value="auto">Automatic</option></select><small id="dashboardHelp"></small><small id="jobLine"></small><small id="jobProgress"></small><button id="cancelJob" disabled>Cancel</button><div id="modelRows"></div><small id="dashboardFeedback"></small></details>
+<details id="hardwarePanel" hidden><summary>Hardware</summary><p id="hardwareLine"></p><p id="powerLine"></p><p id="threadLine"></p><p id="gpuLine"></p><p id="engineReason"></p><select id="engineMode"><option value="auto">Automatic</option></select><button id="saveEngine">Apply</button><button id="recheckEngine">Recheck</button><button id="calibrateEngine">Calibrate</button><small id="engineHelp"></small><small id="maintenanceLine"></small><small id="calibrationSummary"></small><table id="calibrationTable" hidden><tbody id="calibrationRows"></tbody></table><small id="engineFeedback"></small></details>
+<details id="cleanupPanel" hidden><summary>Cleanup</summary><p id="cleanupEffective"></p><select id="cleanupMode"><option value="fast">Fast</option><option value="balanced">Balanced</option><option value="quality">Quality</option></select><select id="cleanupStyle"><option value="literal">Literal</option><option value="natural">Natural</option><option value="polished">Polished</option></select><button id="saveCleanup">Save</button><button id="previewCleanup">Preview</button><small id="cleanupHelp"></small><small id="cleanupFeedback"></small><small id="cleanupWarning" hidden></small></details>
+<div id="view-settings" hidden>
+<details id="dictionaryPanel" open><summary>Dictionary</summary>
+<p>Correct a word once and Scribe remembers that spelling on this PC.</p>
 <ul id="dictionaryList"></ul>
-<div id="dictionaryAddRow"><input id="dictionaryInput" maxlength="80" autocomplete="off" placeholder="A name or term" aria-label="Word to remember"><button id="dictionaryAdd" type="button">Add</button></div>
+<div id="dictionaryAddRow"><input id="dictionaryInput" maxlength="80" autocomplete="off" placeholder="Add a name or term" aria-label="Word to remember"><button id="dictionaryAdd" type="button">Add</button></div>
 <small id="dictionaryNote" role="status"></small>
-</details><details id="controls" open><summary>Microphone</summary>
+</details>
+<details id="controls" open><summary>Microphone &amp; overlay</summary>
 <div id="routing">
-<label class="wide">Microphone<select id="device" data-tip="Automatic uses the Windows default input. A missing manual selection stops recording instead of silently switching."></select></label>
+<label class="wide">Microphone<select id="device" data-tip="Automatic follows the Windows default input"></select></label>
 <label hidden>Shortcut behavior<select id="mode"><option value="hold">Hold</option><option value="double">Double tap</option></select></label>
-<label>Overlay position<select id="position" data-tip="Place the indicator on the screen with the active window. Bottom center is the default."><option value="0">Bottom center</option><option value="1">Top center</option><option value="2">Bottom right</option></select></label>
-<label>Indicator size<select id="size" data-tip="Use a compact indicator or increase text and button size. Standard is the default."><option value="85">Compact</option><option value="100">Standard</option><option value="120">Large</option></select></label>
-<label class="check"><input type="checkbox" id="sounds" data-tip="Optional Windows sounds play when capture starts or ends. Off by default. Speakers can bleed into recordings.">Recording sounds</label>
-<label class="check wide" hidden><input type="checkbox" id="reviewOnly" data-tip="Outside the draft, always hold text for review without reading or pasting into another app. Off by default.">Dictate anywhere for review only</label>
-<label class="check wide"><input type="checkbox" id="startup" data-tip="Launch to the tray at Windows sign-in. The microphone opens when a take starts. Default off.">Start in the tray when I sign in</label>
+<label>Overlay position<select id="position" data-tip="Places the recording indicator on the active screen"><option value="0">Bottom center</option><option value="1">Top center</option><option value="2">Bottom right</option></select></label>
+<label>Indicator size<select id="size" data-tip="Adjusts the floating recording pill size"><option value="85">Compact</option><option value="100">Standard</option><option value="120">Large</option></select></label>
+<label class="check"><input type="checkbox" id="sounds" data-tip="Plays a subtle chime when recording starts or ends">Recording sounds</label>
+<label class="check wide" hidden><input type="checkbox" id="reviewOnly">Dictate anywhere for review only</label>
+<label class="check wide"><input type="checkbox" id="startup" data-tip="Launches Scribe in the system tray at Windows sign-in">Start in the tray when I sign in</label>
 </div>
-<small id="help">Automatic follows the Windows default. Refresh after connecting a new device. Wake listening stays off.</small>
-<section><button id="saveControls" disabled>Save controls</button><button id="refreshDevices">Refresh inputs</button><button id="previewOverlay" hidden>Preview indicator</button></section>
-<small id="deviceInfo" role="status"></small></details><details id="speechPanel" open><summary>Speech</summary>
-<p>English uses TinyASR, included with Scribe. Taglish mixes English and Tagalog and asks before downloading the GPU engine and Whisper large v3 turbo model once. Whisper large v3 shows when already on this PC. Live words stay in this box. Other apps receive the finished sentence.</p>
-<label>Model <select id="speechModel"><option value="tinyasr">English · TinyASR</option><option value="taglish">Taglish · Whisper large v3 turbo</option><option value="large">Taglish · Whisper large v3</option></select></label>
-<button id="saveSpeech" type="button" disabled>Save</button>
+<small id="help">Automatic follows the Windows default input</small>
+<div class="settingActions"><button id="saveControls" disabled>Save controls</button><button id="refreshDevices">Refresh inputs</button><button id="previewOverlay" hidden>Preview indicator</button></div>
+<small id="deviceInfo" role="status"></small>
+</details>
+<details id="speechPanel" open><summary>Speech model</summary>
+<p>English uses TinyASR, built into Scribe. Taglish mixes English and Tagalog and downloads the GPU/CPU engine and Whisper turbo model once on demand.</p>
+<div class="speechRow"><label>Model<select id="speechModel"><option value="tinyasr">English · TinyASR</option><option value="taglish">Taglish · Whisper large v3 turbo</option><option value="large">Taglish · Whisper large v3</option></select></label><button id="saveSpeech" type="button" disabled>Save</button></div>
 <small id="speechNote" role="status"></small>
-</details><details id="settings" open><summary>Shortcut</summary>
-<div id="prefs"><label>Use <select id="talkMode" aria-label="How you talk"><option value="hold">Hold</option><option value="double">Double tap</option></select></label>
-<span id="holdKeys"><label>Hold <select id="mods" data-tip="Choose one modifier or None for a standalone function key. Windows may reserve some combinations."><option value="2">Ctrl</option><option value="1">Alt</option><option value="4">Shift</option><option value="0">None</option></select></label>
-<select id="key" data-tip="Choose a key beside your modifier. Shift and Z are the default." aria-label="Shortcut key"></select></span>
-<span id="doubleKeys" hidden><label>Key <select id="doubleKey" aria-label="Double tap key"><option value="17">Ctrl</option></select></label></span>
-<label hidden>Wake phrase <input id="phrase" data-tip="Saves the phrase locally for Phase 2. No wake listening is active." autocomplete="off" maxlength="60" placeholder="e.g. Hey Nova"></label><button id="save" disabled>Save</button></div>
-<small id="shortcutHelp">One way to talk. Hold, or double tap. Not both.</small><br><small id="feedback" role="status"></small></details></div><footer><small>Your voice and words stay on this PC.<br><span id="deliveryLabel">Other apps</span></small></footer>
-</main><dialog id="exitPanel"><h2>Quit Scribe?</h2><p>The current draft will be cleared.</p><section><button id="stay">Keep open</button><button id="leave">Discard draft and quit</button></section></dialog>
-<dialog id="panel" aria-label="History and recovery"><header>History &amp; recovery<button id="closePanel">Close</button></header>
-<section><label for="retention">Keep completed text</label>
-<select id="retention" aria-describedby="policy"><option value="0">Off</option><option value="1">24 hours</option><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="-1">Until deleted</option></select>
-<button id="applyDays">Apply</button></section>
-<small id="policy">Text stays in a local SQLite file. Off by default. Changing the period can delete older versions. Pending items stay until resolved. Ordinary audio is removed after transcription is saved. A test recording you explicitly save stays separately until deleted, regardless of text history settings.</small>
-<div id="panes"><div><input id="search" placeholder="Filter previews" aria-label="Filter previews"><div id="entries"></div></div>
-<div><p id="empty">Choose a pending take or saved dictation to review its versions.</p>
+</details>
+<details id="settings" open><summary>Shortcut</summary>
+<div id="prefs"><label>Mode<select id="talkMode" aria-label="How you talk"><option value="hold">Hold</option><option value="double">Double tap</option></select></label>
+<span id="holdKeys"><label>Modifier<select id="mods" data-tip="Choose one modifier or None for a function key"><option value="2">Ctrl</option><option value="1">Alt</option><option value="4">Shift</option><option value="0">None</option></select></label><label>Key<select id="key" data-tip="Choose a key beside your modifier" aria-label="Shortcut key"></select></label></span>
+<span id="doubleKeys" hidden><label>Key<select id="doubleKey" aria-label="Double tap key"><option value="17">Ctrl</option></select></label></span>
+<label hidden>Wake phrase<input id="phrase" autocomplete="off" maxlength="60"></label><button id="save" disabled>Save</button></div>
+<small id="shortcutHelp">Use Hold or Double tap</small>
+<small id="feedback" role="status"></small>
+</details>
+</div>
+<footer><span>Audio and words stay on this PC</span><span id="deliveryLabel">Other apps · Universal dictation</span></footer>
+</main>
+<dialog id="exitPanel"><h2>Quit Scribe?</h2><p>The current draft will be cleared.</p><section><button id="stay">Keep open</button><button id="leave">Discard draft and quit</button></section></dialog>
+<dialog id="panel" aria-label="History and recovery"><header><h2>History &amp; recovery</h2><button id="closePanel">Close</button></header>
+<div class="actionRow"><label for="retention">Keep completed text</label><select id="retention" aria-describedby="policy"><option value="0">Off</option><option value="1">24 hours</option><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="-1">Until deleted</option></select><button id="applyDays">Apply</button></div>
+<small id="policy">Text stays in a local SQLite file. Off by default. Pending items stay until resolved.</small>
+<div id="panes"><div><input id="search" placeholder="Search" aria-label="Filter previews"><div id="entries"></div></div>
+<div><p id="empty">Choose an item to review its versions</p>
 <div id="detail" hidden><small id="stamp"></small>
-<div id="textTools"><section><select id="version" aria-label="Text version"></select></section>
+<div id="textTools"><div class="actionRow"><select id="version" aria-label="Text version"></select></div>
 <textarea id="editor" aria-label="Edit as a new version" spellcheck="false"></textarea>
-<section><button id="saveEdit">Save version</button><button id="undoEdit">Undo edit</button></section>
-<small>Original ASR text stays in v1 when history is on. Cleaned v2 records rule provenance. Saving creates a new Manual version and leaves the draft unchanged.</small></div>
-<section><button id="review">Review</button><button id="deleteRecord">Delete</button></section></div></div></div>
-<div id="confirmRow" hidden><span id="confirmText"></span> <button id="confirmNow">Confirm</button> <button id="back">Cancel</button></div>
+<div class="actionRow"><button id="saveEdit">Save version</button><button id="undoEdit">Undo edit</button></div></div>
+<div class="actionRow"><button id="review">Review</button><button id="deleteRecord">Delete</button></div></div></div></div>
+<div id="confirmRow" hidden><span id="confirmText"></span><button id="confirmNow">Confirm</button><button id="back">Cancel</button></div>
 <p id="dbNote" role="status"></p></dialog>
 <script src="app.js"></script><script src="dictionary.js"></script><script src="desktop.js"></script><script src="cleanup.js"></script><script src="library.js"></script></html>
 

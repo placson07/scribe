@@ -23,12 +23,12 @@ function reflectControls(data){
  if($('holdKeys'))$('holdKeys').hidden=talking
  if($('doubleKeys'))$('doubleKeys').hidden=!talking
  $('verb').textContent=talking?'Double tap':'Hold'
- $('hint').textContent=talking?'Press once to finish.':'Release to finish.'
+ $('hint').textContent=talking?'Tap once to finish':'Release to finish'
  if(talking)$('combo').textContent=($('doubleKey')&&$('doubleKey').selectedOptions[0]?$('doubleKey').selectedOptions[0].text:($('doubleName')?$('doubleName').textContent:'Ctrl'))
  $('deviceInfo').textContent=missing?'Selected input missing. Reconnect it or choose Automatic.':''
  $('deviceName').textContent=controls.device||'Windows default'
  $('modeLabel').textContent=controls.mode==='hold'?'Push to talk':'Toggle'
- $('deliveryLabel').textContent=controls.review?'Other apps · Review only':'Other apps · Universal dictation (no extensions)'
+ $('deliveryLabel').textContent=controls.review?'Other apps · Review only':'Other apps · Universal dictation'
  rememberControls()
 }
 let savedControlsForm=null,savedSpeech=null,savedShortcut=null,speechBusy=false
@@ -64,7 +64,7 @@ if($('talkMode'))$('talkMode').onchange=()=>{
  if($('mode'))$('mode').value=talking?'double':'hold'
  if($('holdKeys'))$('holdKeys').hidden=talking
  if($('doubleKeys'))$('doubleKeys').hidden=!talking
- if($('feedback')&&$('feedback').textContent==='Saved.')$('feedback').textContent=''
+ if($('feedback')&&$('feedback').textContent==='Saved')$('feedback').textContent=''
  syncSaveButtons()
 }
 async function desktopInit(){
@@ -82,7 +82,7 @@ for(const id of ['device','position','size','sounds','startup']){
  const el=$(id)
  if(!el)continue
  el.addEventListener('change',()=>{
-  if($('deviceInfo')&&$('deviceInfo').textContent.startsWith('Saved.'))$('deviceInfo').textContent=''
+  if($('deviceInfo')&&$('deviceInfo').textContent.startsWith('Saved'))$('deviceInfo').textContent=''
   syncSaveButtons()
  })
 }
@@ -90,7 +90,7 @@ $('saveControls').onclick=async()=>{
  if(!['ready','held'].includes(state))return
  try{
   reflectControls(await call('controls:'+JSON.stringify(savedMicPayload())))
-  $('deviceInfo').textContent=$('deviceInfo').textContent?('Saved. '+$('deviceInfo').textContent):'Saved.'
+  $('deviceInfo').textContent=$('deviceInfo').textContent?('Saved · '+$('deviceInfo').textContent):'Saved'
   syncSaveButtons()
   if(state==='ready')draft.focus()
  }catch{$('deviceInfo').textContent='Could not save. Check your input and startup permissions.'}
@@ -114,7 +114,7 @@ async function loadSpeech(){
     $('speechModel').value=x.model;savedSpeech=x.model};if($('engineName')&&x.label)$('engineName').textContent=x.label;syncSaveButtons()}catch{}
 }
 if($('speechModel'))$('speechModel').onchange=()=>{
- if($('speechNote')&&$('speechNote').textContent==='Saved.')$('speechNote').textContent=''
+ if($('speechNote')&&$('speechNote').textContent==='Saved')$('speechNote').textContent=''
  syncSaveButtons()
 }
 if($('saveSpeech'))$('saveSpeech').onclick=async()=>{
@@ -154,7 +154,7 @@ if($('saveSpeech'))$('saveSpeech').onclick=async()=>{
     speechBusy=false;syncSaveButtons()
     if(failure){$('speechModel').value=savedSpeech;syncSaveButtons();return}
   }
-  try{$('speechNote').textContent='Loading '+($('speechModel').selectedOptions[0]?.text||chosen)+'…';const x=await call('speech-model:'+chosen);savedSpeech=$('speechModel').value;$('speechNote').textContent='Saved.';if($('engineName'))$('engineName').textContent=x.label;syncSaveButtons()}
+  try{$('speechNote').textContent='Loading '+($('speechModel').selectedOptions[0]?.text||chosen)+'…';const x=await call('speech-model:'+chosen);savedSpeech=$('speechModel').value;$('speechNote').textContent='Saved';if($('engineName'))$('engineName').textContent=x.label;syncSaveButtons()}
   catch{$('speechNote').textContent='Could not save the speech model.';syncSaveButtons()}
 }
 if($('hide'))$('hide').onclick=()=>{localActive=false;return native('hide')}

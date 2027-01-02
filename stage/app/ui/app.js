@@ -238,7 +238,7 @@ function onShortcutEdit(){
  filterKeys()
  const talking=$('talkMode')&&$('talkMode').value==='double'
  if(talking&&$('doubleKey')&&$('doubleKey').selectedOptions[0])$('combo').textContent=$('doubleKey').selectedOptions[0].text
- if($('feedback').textContent==='Saved.')$('feedback').textContent=''
+ if($('feedback').textContent==='Saved')$('feedback').textContent=''
  if(typeof syncSaveButtons==='function')syncSaveButtons()
 }
 $('mods').onchange=$('key').onchange=onShortcutEdit
@@ -270,10 +270,10 @@ function reflect(r,announce){
  if(controls.mode==='double'||controls.mode==='toggle'){
   $('verb').textContent='Double tap'
   $('combo').textContent=doubleLabel
-  $('hint').textContent='Press once to finish.'
+  $('hint').textContent='Tap once to finish'
  }else{$('combo').textContent=(p.mods?$('mods').selectedOptions[0].text+' + ':'')+keyNames[p.key]}
  if(r.conflict)$('feedback').textContent='Shortcut unavailable. Choose another combination.'
- else if(announce)$('feedback').textContent='Saved.'
+ else if(announce)$('feedback').textContent='Saved'
  if(typeof rememberShortcut==='function')rememberShortcut()
  if(r.conflict){$('settings').open=true;if(!activeKey)$('status').textContent='Shortcut unavailable. Choose and save another.'}
 }
