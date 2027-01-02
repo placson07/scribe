@@ -107,6 +107,7 @@ pub struct Controls {
 impl Controls {
     pub fn open(profile_dir: &Path) -> Self {
         let path = profile_dir.join("controls.json");
+        let first_run = !path.exists();
         let mut options = ControlsOptions::default();
         if let Ok(raw) = fs::read_to_string(&path) {
             if let Ok(parsed) = serde_json::from_str::<ControlsOptions>(&raw) {
@@ -123,6 +124,13 @@ impl Controls {
                         }
                     }
                 }
+            }
+        } else if first_run {
+            if !test_mode() {
+                let _ = autostart(Some(true));
+            }
+            if let Ok(bytes) = serde_json::to_vec(&options) {
+                let _ = atomic_write_bytes(&path, &bytes);
             }
         }
         Self { path, options }
